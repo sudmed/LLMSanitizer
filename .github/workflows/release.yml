@@ -29,7 +29,7 @@ jobs:
 
       - name: Publish Framework-Dependent EXE
         run: |
-          dotnet publish LLMSanitizer.App/LLMSanitizer.App.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:PublishReadyToRun=true -o ./publish-light
+          dotnet publish LLMSanitizer.App/LLMSanitizer.App.csproj -c Release -r win-x64 --self-contained false -p:EnableCompressionInSingleFile=false -p:PublishSingleFile=true -p:PublishReadyToRun=true -o ./publish-light
           Rename-Item ./publish-light/LLMSanitizer.exe LLMSanitizer-win-x64-dotnet8.exe
 
       - name: Create GitHub Release
