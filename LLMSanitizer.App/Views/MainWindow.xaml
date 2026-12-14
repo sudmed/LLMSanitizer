@@ -1,0 +1,369 @@
+<Window x:Class="LLMSanitizer.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avalonEdit="http://icsharpcode.net/sharpdevelop/avalonedit"
+        Title="LLMSanitizer — Локальная санитизация логов и конфигов (100% Офлайн)"
+        Width="1240" Height="780"
+        MinWidth="860" MinHeight="540"
+        Background="{DynamicResource WindowBgBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="180" />
+            <RowDefinition x:Name="VaultSplitterRow" Height="5" />
+            <RowDefinition x:Name="VaultPanelRow" Height="165" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- РЯД 1: Основные действия и навигация -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource PanelBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushPrimary}"
+                BorderThickness="0,0,0,1"
+                Padding="6,4">
+            <DockPanel LastChildFill="True">
+                <Button DockPanel.Dock="Right"
+                        Content="Выход (Ctrl+Q)"
+                        Margin="6,0,0,0"
+                        Click="ExitAppBtn_Click"
+                        ToolTip="Полностью завершить работу LLMSanitizer (крестик окна сворачивает в трей)" />
+
+                <WrapPanel VerticalAlignment="Center">
+                    <Button x:Name="PasteBtn" Content="Вставить (Ctrl+V)" Click="PasteBtn_Click" FontWeight="SemiBold" />
+                    <Button x:Name="OpenFileBtn" Content="Открыть файл..." Click="OpenFileBtn_Click" />
+                    <Button x:Name="ClearBtn" Content="Очистить" Click="ClearBtn_Click" />
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrushPrimary}" Margin="6,0,10,0" />
+
+                    <Button x:Name="PrevMatchBtn" Content="▲ Пред." Click="PrevMatchBtn_Click" ToolTip="Предыдущая замена (Shift+F3)" />
+                    <Button x:Name="NextMatchBtn" Content="▼ След." Click="NextMatchBtn_Click" ToolTip="Следующая замена (F3)" />
+                    <TextBlock x:Name="NavPositionText"
+                               Text="0 / 0"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="4,0,12,0"
+                               FontFamily="Consolas" />
+
+                    <CheckBox x:Name="DiffOnlyCheck"
+                              Content="Только отличия (±2 строки)"
+                              Checked="DiffOnlyCheck_Changed"
+                              Unchecked="DiffOnlyCheck_Changed" />
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrushPrimary}" Margin="2,0,10,0" />
+
+                    <TextBlock Text="Стиль замены:"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               Margin="0,0,6,0" />
+                    <ComboBox x:Name="ReplacementStyleCombo"
+                              Width="168"
+                              Background="#F2F4F7"
+                              Foreground="#18202C"
+                              VerticalContentAlignment="Center"
+                              SelectionChanged="ReplacementStyleCombo_SelectionChanged">
+                        <ComboBoxItem Content="Плейсхолдеры (&lt;...&gt;)" />
+                        <ComboBoxItem Content="Валидный синтаксис" />
+                    </ComboBox>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- РЯД 2: Живые переключатели категорий и кнопка Настройки -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource PanelBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushPrimary}"
+                BorderThickness="0,0,0,1"
+                Padding="6,4">
+            <DockPanel LastChildFill="True">
+                <Button x:Name="SettingsBtn"
+                        DockPanel.Dock="Right"
+                        Content="⚙ Настройки"
+                        Margin="6,0,0,0"
+                        Click="SettingsBtn_Click" />
+
+                <WrapPanel VerticalAlignment="Center">
+                    <CheckBox x:Name="FilterNetworkCheck" Content="IP/Сеть" Checked="FilterCheck_Changed" Unchecked="FilterCheck_Changed" />
+                    <CheckBox x:Name="FilterTokensCheck" Content="Токены/Ключи" Checked="FilterCheck_Changed" Unchecked="FilterCheck_Changed" />
+                    <CheckBox x:Name="FilterPasswordsCheck" Content="Пароли" Checked="FilterCheck_Changed" Unchecked="FilterCheck_Changed" />
+                    <CheckBox x:Name="FilterDomainsCheck" Content="Домены/URL" Checked="FilterCheck_Changed" Unchecked="FilterCheck_Changed" />
+                    <CheckBox x:Name="FilterPiiCheck" Content="Email/PII" Checked="FilterCheck_Changed" Unchecked="FilterCheck_Changed" />
+                    <CheckBox x:Name="FilterEntropyCheck" Content="Энтропия" Checked="FilterCheck_Changed" Unchecked="FilterCheck_Changed" />
+                    <CheckBox x:Name="FilterCustomCheck" Content="Свои правила" Checked="FilterCheck_Changed" Unchecked="FilterCheck_Changed" />
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- ЦЕНТРАЛЬНАЯ ДВУХПАНЕЛЬНАЯ ОБЛАСТЬ (ДО / ПОСЛЕ) -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MinWidth="220" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="*" MinWidth="220" />
+            </Grid.ColumnDefinitions>
+
+            <!-- ЛЕВАЯ ПАНЕЛЬ: ИСХОДНЫЙ ТЕКСТ (ДО) -->
+            <Border Grid.Column="0"
+                    BorderBrush="{DynamicResource BorderBrushPrimary}"
+                    BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top"
+                            Background="{DynamicResource HeaderBgBrush}"
+                            BorderBrush="{DynamicResource BorderBrushPrimary}"
+                            BorderThickness="0,0,0,1"
+                            Padding="8,4">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right"
+                                       x:Name="LeftModeHintText"
+                                       Text="Drag &amp; Drop файла | ПКМ / Ctrl+M — скрыть везде"
+                                       FontSize="11"
+                                       VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" />
+                            <TextBlock Text="ИСХОДНЫЙ ТЕКСТ (ДО)"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <avalonEdit:TextEditor x:Name="LeftEditor"
+                                           ShowLineNumbers="True"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           FontSize="13"
+                                           WordWrap="False"
+                                           AllowDrop="True"
+                                           HorizontalScrollBarVisibility="Auto"
+                                           VerticalScrollBarVisibility="Auto"
+                                           Background="{DynamicResource EditorBgBrush}"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           LineNumbersForeground="{DynamicResource EditorLineNumFgBrush}"
+                                           PreviewDragOver="LeftEditor_PreviewDragOver"
+                                           PreviewDrop="LeftEditor_PreviewDrop"
+                                           PreviewKeyDown="LeftEditor_PreviewKeyDown"
+                                           PreviewMouseRightButtonDown="LeftEditor_PreviewMouseRightButtonDown">
+                        <avalonEdit:TextEditor.ContextMenu>
+                            <ContextMenu x:Name="LeftEditorMenu" Opened="LeftEditorMenu_Opened">
+                                <MenuItem x:Name="MenuMaskEverywhere"
+                                          Header="Замаскировать везде (Ctrl+M)"
+                                          FontWeight="SemiBold"
+                                          Click="MenuMaskEverywhere_Click" />
+                                <MenuItem x:Name="MenuExcludeSession"
+                                          Header="Исключить (не скрывать)"
+                                          Click="MenuExcludeSession_Click" />
+                                <MenuItem x:Name="MenuAddToAllowlist"
+                                          Header="Добавить в постоянный белый список"
+                                          Click="MenuAddToAllowlist_Click" />
+                                <Separator />
+                                <MenuItem Header="Вставить из буфера" Click="PasteBtn_Click" />
+                                <MenuItem Header="Копировать выделенное" Click="LeftCopyMenu_Click" />
+                                <MenuItem Header="Выделить всё" Click="LeftSelectAllMenu_Click" />
+                            </ContextMenu>
+                        </avalonEdit:TextEditor.ContextMenu>
+                    </avalonEdit:TextEditor>
+                </DockPanel>
+            </Border>
+
+            <!-- ВЕРТИКАЛЬНЫЙ СПЛИТТЕР -->
+            <GridSplitter Grid.Column="1"
+                          Width="5"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch"
+                          Background="{DynamicResource SplitterBgBrush}" />
+
+            <!-- ПРАВАЯ ПАНЕЛЬ: ОЧИЩЕННЫЙ ТЕКСТ (ПОСЛЕ) -->
+            <Border Grid.Column="2"
+                    BorderBrush="{DynamicResource BorderBrushPrimary}"
+                    BorderThickness="1,0,0,0">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top"
+                            Background="{DynamicResource HeaderBgBrush}"
+                            BorderBrush="{DynamicResource BorderBrushPrimary}"
+                            BorderThickness="0,0,0,1"
+                            Padding="8,3">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="CopiedFeedbackText"
+                                           Text="✓ Скопировано!"
+                                           Foreground="{DynamicResource SuccessBrush}"
+                                           FontWeight="Bold"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0"
+                                           Visibility="Collapsed" />
+                                <Button x:Name="CopyAllBtn"
+                                        Content="📋 Копировать всё"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Padding="10,2"
+                                        Margin="0"
+                                        Click="CopyAllBtn_Click"
+                                        ToolTip="Всегда копирует полный очищенный текст" />
+                            </StackPanel>
+                            <TextBlock Text="ОЧИЩЕННЫЙ ТЕКСТ (ПОСЛЕ)"
+                                       FontWeight="Bold"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+
+                    <avalonEdit:TextEditor x:Name="RightEditor"
+                                           IsReadOnly="True"
+                                           ShowLineNumbers="True"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           FontSize="13"
+                                           WordWrap="False"
+                                           HorizontalScrollBarVisibility="Auto"
+                                           VerticalScrollBarVisibility="Auto"
+                                           Background="{DynamicResource EditorBgBrush}"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           LineNumbersForeground="{DynamicResource EditorLineNumFgBrush}" />
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- ГОРИЗОНТАЛЬНЫЙ СПЛИТТЕР НАД КАРТОЙ ЗАМЕН -->
+        <GridSplitter x:Name="VaultSplitter"
+                      Grid.Row="3"
+                      Height="5"
+                      HorizontalAlignment="Stretch"
+                      VerticalAlignment="Stretch"
+                      ResizeDirection="Rows"
+                      Background="{DynamicResource SplitterBgBrush}" />
+
+        <!-- НИЖНЯЯ СВОРАЧИВАЕМАЯ ПАНЕЛЬ: КАРТА ЗАМЕН -->
+        <Border Grid.Row="4"
+                Background="{DynamicResource PanelBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushPrimary}"
+                BorderThickness="0,1,0,0">
+            <Grid>
+                <Expander x:Name="VaultExpander"
+                          IsExpanded="True"
+                          Expanded="VaultExpander_StateChanged"
+                          Collapsed="VaultExpander_StateChanged"
+                          Foreground="{DynamicResource TextPrimaryBrush}">
+                    <Expander.Header>
+                        <TextBlock x:Name="VaultHeaderText"
+                                   Text="Карта замен (уникальных: 0 / всего замен: 0)"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Margin="0,2,0,2" />
+                    </Expander.Header>
+
+                    <DataGrid x:Name="VaultGrid"
+                              AutoGenerateColumns="False"
+                              CanUserAddRows="False"
+                              CanUserDeleteRows="False"
+                              IsReadOnly="False"
+                              SelectionMode="Single"
+                              GridLinesVisibility="All"
+                              BorderThickness="0,1,0,0"
+                              FontFamily="Consolas"
+                              FontSize="12"
+                              MouseDoubleClick="VaultGrid_MouseDoubleClick">
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="Перейти к первому вхождению" Click="VaultGotoFirstMenu_Click" />
+                                <MenuItem Header="Добавить в постоянный белый список" Click="VaultAddAllowlistMenu_Click" />
+                                <MenuItem Header="Скопировать оригинал" Click="VaultCopyOriginalMenu_Click" />
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
+
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Вкл" Width="44">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}"
+                                                  Click="VaultRowCheckBox_Click"
+                                                  HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center"
+                                                  Margin="0" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTemplateColumn Header="Категория" Width="135" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{Binding BadgeBackground}"
+                                                CornerRadius="3"
+                                                Padding="5,1"
+                                                Margin="2,1"
+                                                HorizontalAlignment="Left">
+                                            <TextBlock Text="{Binding CategoryDisplay}"
+                                                       Foreground="{Binding BadgeForeground}"
+                                                       FontWeight="SemiBold"
+                                                       FontSize="11" />
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTextColumn Header="Оригинал"
+                                                Binding="{Binding DisplayOriginal}"
+                                                Width="*"
+                                                IsReadOnly="True" />
+
+                            <DataGridTextColumn Header="Замена"
+                                                Binding="{Binding ReplacedValue}"
+                                                Width="250"
+                                                IsReadOnly="True" />
+
+                            <DataGridTextColumn Header="Кол-во"
+                                                Binding="{Binding Count}"
+                                                Width="70"
+                                                IsReadOnly="True" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Expander>
+
+                <!-- Кнопка «Восстановить ответ ИИ» справа в полосе заголовка Expander -->
+                <Button x:Name="RestoreAiBtn"
+                        Content="↺ Восстановить ответ ИИ"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Margin="0,2,8,0"
+                        Padding="8,1"
+                        Click="RestoreAiBtn_Click" />
+            </Grid>
+        </Border>
+
+        <!-- СТРОКА СОСТОЯНИЯ (StatusBar) -->
+        <Border Grid.Row="5"
+                Background="{DynamicResource HeaderBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushPrimary}"
+                BorderThickness="0,1,0,0"
+                Padding="8,3">
+            <DockPanel LastChildFill="True">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox x:Name="TopmostCheck"
+                              Content="Поверх всех окон"
+                              Margin="0,0,10,0"
+                              Checked="TopmostCheck_Changed"
+                              Unchecked="TopmostCheck_Changed" />
+
+                    <Button x:Name="ThemeToggleBtn"
+                            Content="☀ Светлая"
+                            Padding="7,1"
+                            Margin="0,0,10,0"
+                            Click="ThemeToggleBtn_Click"
+                            ToolTip="Переключить Светлую / Тёмную тему" />
+
+                    <TextBlock x:Name="HotkeyStatusText"
+                               Text="Хоткей: Ctrl+Alt+S"
+                               VerticalAlignment="Center"
+                               FontFamily="Consolas"
+                               FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                </StackPanel>
+
+                <TextBlock x:Name="StatsStatusText"
+                           Text="Строк: 0  |  Замен: 0 уник. / 0 всего  |  Время: 0.0 мс  |  Кодировка: UTF-8"
+                           VerticalAlignment="Center"
+                           FontFamily="Consolas"
+                           FontSize="11.5"
+                           TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

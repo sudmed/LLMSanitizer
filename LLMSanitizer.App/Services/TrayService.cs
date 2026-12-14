@@ -1,0 +1,137 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Drawing = System.Drawing;
+using Drawing2D = System.Drawing.Drawing2D;
+using Forms = System.Windows.Forms;
+
+namespace LLMSanitizer.App.Services;
+
+/// <summary>
+/// Сервис иконки в системном трее (NotifyIcon) с программной генерацией иконки 16x16 в памяти.
+/// </summary>
+public sealed class TrayService : IDisposable
+{
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    private readonly Drawing.Icon _trayIcon;
+    private readonly Forms.NotifyIcon _notifyIcon;
+    private readonly Forms.ContextMenuStrip _menu;
+
+    public ImageSource WindowIconSource { get; }
+
+    public event Action? OpenRequested;
+    public event Action? QuickSanitizeRequested;
+    public event Action? QuickRestoreRequested;
+    public event Action? ExitRequested;
+
+    public TrayService()
+    {
+        (_trayIcon, WindowIconSource) = CreateInMemoryAppIcons();
+
+        _menu = new Forms.ContextMenuStrip();
+
+        var openItem = new Forms.ToolStripMenuItem("Открыть LLMSanitizer")
+        {
+            Font = new Drawing.Font(_menu.Font, Drawing.FontStyle.Bold)
+        };
+        openItem.Click += (_, _) => OpenRequested?.Invoke();
+
+        var sanitizeItem = new Forms.ToolStripMenuItem("Быстро очистить буфер обмена");
+        sanitizeItem.Click += (_, _) => QuickSanitizeRequested?.Invoke();
+
+        var restoreItem = new Forms.ToolStripMenuItem("Восстановить ответ ИИ из буфера");
+        restoreItem.Click += (_, _) => QuickRestoreRequested?.Invoke();
+
+        var exitItem = new Forms.ToolStripMenuItem("Выход");
+        exitItem.Click += (_, _) => ExitRequested?.Invoke();
+
+        _menu.Items.Add(openItem);
+        _menu.Items.Add(sanitizeItem);
+        _menu.Items.Add(restoreItem);
+        _menu.Items.Add(new Forms.ToolStripSeparator());
+        _menu.Items.Add(exitItem);
+
+        _notifyIcon = new Forms.NotifyIcon
+        {
+            Icon = _trayIcon,
+            Text = "LLMSanitizer — Очистка логов и конфигов (Офлайн)",
+            ContextMenuStrip = _menu,
+            Visible = true
+        };
+
+        _notifyIcon.MouseDoubleClick += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Left)
+                OpenRequested?.Invoke();
+        };
+    }
+
+    public void ShowBalloon(string title, string message, bool isWarning = false)
+    {
+        if (!_notifyIcon.Visible)
+            return;
+
+        _notifyIcon.ShowBalloonTip(
+            timeout: 2500,
+            tipTitle: title,
+            tipText: message,
+            tipIcon: isWarning ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+    }
+
+    private static (Drawing.Icon TrayIcon, ImageSource WpfIcon) CreateInMemoryAppIcons()
+    {
+        using var bmp = new Drawing.Bitmap(16, 16, Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Drawing.Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(Drawing.Color.Transparent);
+
+            // Щит / плашка с буквой S
+            using var bgBrush = new Drawing.SolidBrush(Drawing.Color.FromArgb(255, 29, 99, 184));
+            using var borderPen = new Drawing.Pen(Drawing.Color.FromArgb(255, 110, 175, 255), 1f);
+            g.FillRectangle(bgBrush, 1, 1, 14, 14);
+            g.DrawRectangle(borderPen, 1, 1, 13, 13);
+
+            using var font = new Drawing.Font("Consolas", 9.5f, Drawing.FontStyle.Bold, Drawing.GraphicsUnit.Pixel);
+            using var fgBrush = new Drawing.SolidBrush(Drawing.Color.White);
+            var format = new Drawing.StringFormat
+            {
+                Alignment = Drawing.StringAlignment.Center,
+                LineAlignment = Drawing.StringAlignment.Center
+            };
+            g.DrawString("S", font, fgBrush, new Drawing.RectangleF(0.5f, 1f, 15f, 15f), format);
+        }
+
+        IntPtr hIcon = bmp.GetHicon();
+        try
+        {
+            using var tempIcon = Drawing.Icon.FromHandle(hIcon);
+            var managedIcon = (Drawing.Icon)tempIcon.Clone();
+
+            BitmapSource wpfSource = Imaging.CreateBitmapSourceFromHIcon(
+                hIcon,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
+            wpfSource.Freeze();
+
+            return (managedIcon, wpfSource);
+        }
+        finally
+        {
+            DestroyIcon(hIcon);
+        }
+    }
+
+    public void Dispose()
+    {
+        _notifyIcon.Visible = false;
+        _notifyIcon.Dispose();
+        _menu.Dispose();
+        _trayIcon.Dispose();
+    }
+}

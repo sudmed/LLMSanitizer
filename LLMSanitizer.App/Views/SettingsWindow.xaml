@@ -1,0 +1,326 @@
+<Window x:Class="LLMSanitizer.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Настройки LLMSanitizer"
+        Width="740" Height="560"
+        MinWidth="640" MinHeight="480"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource WindowBgBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TabControl Grid.Row="0"
+                    Background="{DynamicResource PanelBgBrush}"
+                    BorderBrush="{DynamicResource BorderBrushPrimary}">
+
+            <!-- ВКЛАДКА 1: ОБЩИЕ -->
+            <TabItem Header="  Общие  ">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+                    <StackPanel>
+                        <TextBlock Text="Глобальный системный хоткей" FontWeight="Bold" Margin="0,0,0,6" />
+                        <TextBlock Text="Поднимает окно из трея, вставляет текст из буфера обмена и сразу запускает очистку:"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Margin="0,0,0,8" />
+
+                        <WrapPanel VerticalAlignment="Center" Margin="0,0,0,14">
+                            <CheckBox x:Name="HkCtrlCheck" Content="Ctrl" />
+                            <CheckBox x:Name="HkAltCheck" Content="Alt" />
+                            <CheckBox x:Name="HkShiftCheck" Content="Shift" />
+                            <CheckBox x:Name="HkWinCheck" Content="Win" />
+                            <TextBlock Text="+ Клавиша:" VerticalAlignment="Center" Margin="4,0,6,0" />
+                            <ComboBox x:Name="HkKeyCombo"
+                                      Width="90"
+                                      Background="#F2F4F7"
+                                      Foreground="#18202C"
+                                      VerticalContentAlignment="Center" />
+                            <Button Content="Сбросить (Ctrl+Alt+S)" Margin="10,0,0,0" Click="ResetHotkeyBtn_Click" />
+                        </WrapPanel>
+
+                        <Separator Background="{DynamicResource BorderBrushPrimary}" Margin="0,4,0,12" />
+
+                        <TextBlock Text="Работа в фоне и системный трей" FontWeight="Bold" Margin="0,0,0,8" />
+                        <CheckBox x:Name="AutoStartCheck"
+                                  Content="Запускать автоматически при входе в Windows (HKCU\...\Run)"
+                                  Margin="0,0,0,8" />
+                        <CheckBox x:Name="MinimizeOnCopyCheck"
+                                  Content="Сворачивать окно в трей после нажатия кнопки «Копировать всё»"
+                                  Margin="0,0,0,8" />
+                        <CheckBox x:Name="StartMinimizedCheck"
+                                  Content="Запускать приложение свёрнутым в системный трей"
+                                  Margin="0,0,0,14" />
+
+                        <Separator Background="{DynamicResource BorderBrushPrimary}" Margin="0,4,0,12" />
+
+                        <TextBlock Text="Оформление редактора" FontWeight="Bold" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,16">
+                            <TextBlock Text="Размер моноширинного шрифта (pt):" VerticalAlignment="Center" Margin="0,0,10,0" />
+                            <ComboBox x:Name="FontSizeCombo"
+                                      Width="80"
+                                      Background="#F2F4F7"
+                                      Foreground="#18202C"
+                                      VerticalContentAlignment="Center" />
+                        </StackPanel>
+
+                        <Border Background="{DynamicResource EditorBgBrush}"
+                                BorderBrush="{DynamicResource BorderBrushPrimary}"
+                                BorderThickness="1"
+                                Padding="10,8">
+                            <StackPanel>
+                                <TextBlock Text="Политика безопасности Zero-Network &amp; Zero-Leak:" FontWeight="SemiBold" />
+                                <TextBlock Text="• Приложение работает на 100% офлайн и не содержит сетевого кода."
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" />
+                                <TextBlock Text="• Исходный текст и карта замен хранятся исключительно в оперативной памяти (RAM)."
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,4" />
+                                <TextBlock x:Name="ConfigPathInfoText"
+                                           FontFamily="Consolas"
+                                           FontSize="11"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ВКЛАДКА 2: БЕЛЫЙ СПИСОК -->
+            <TabItem Header="  Белый список  ">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <TextBlock Grid.Row="0"
+                               Text="Точные значения, IP-адреса и домены (включая безопасные URL на этих хостах), которые не маскируются:"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,8" />
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right"
+                                Content="+ Добавить"
+                                Padding="12,3"
+                                Margin="6,0,0,0"
+                                Click="AddAllowlistBtn_Click" />
+                        <TextBox x:Name="NewAllowlistBox"
+                                 FontFamily="Consolas"
+                                 KeyDown="NewAllowlistBox_KeyDown" />
+                    </DockPanel>
+
+                    <ListBox x:Name="AllowlistBox"
+                             Grid.Row="2"
+                             FontFamily="Consolas"
+                             Background="{DynamicResource EditorBgBrush}"
+                             Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource BorderBrushPrimary}" />
+
+                    <DockPanel Grid.Row="3" Margin="0,8,0,0">
+                        <Button DockPanel.Dock="Right"
+                                Content="Сбросить по умолчанию"
+                                Margin="0"
+                                Click="ResetAllowlistBtn_Click" />
+                        <Button Content="Удалить выбранное"
+                                HorizontalAlignment="Left"
+                                Click="RemoveAllowlistBtn_Click" />
+                    </DockPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- ВКЛАДКА 3: СВОИ ПРАВИЛА И ДОМЕНЫ -->
+            <TabItem Header="  Свои правила и домены  ">
+                <Grid Margin="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="155" />
+                        <RowDefinition Height="10" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Внутренние домены -->
+                    <DockPanel Grid.Row="0">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+                            <CheckBox x:Name="MaskAllExternalDomainsCheck"
+                                      DockPanel.Dock="Right"
+                                      Content="Маскировать все внешние домены (кроме белого списка)"
+                                      Margin="0" />
+                            <TextBlock Text="Свои домены (маскируется домен и все его поддомены):" FontWeight="Bold" />
+                        </DockPanel>
+
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                            <Button DockPanel.Dock="Right" Content="Удалить" Margin="4,0,0,0" Click="RemoveCustomDomainBtn_Click" />
+                            <Button DockPanel.Dock="Right" Content="+ Добавить" Margin="6,0,0,0" Click="AddCustomDomainBtn_Click" />
+                            <TextBox x:Name="NewDomainBox"
+                                     FontFamily="Consolas"
+                                     ToolTip="Например: mycompany.ru"
+                                     KeyDown="NewDomainBox_KeyDown" />
+                        </DockPanel>
+
+                        <ListBox x:Name="CustomDomainsList"
+                                 FontFamily="Consolas"
+                                 Background="{DynamicResource EditorBgBrush}"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 BorderBrush="{DynamicResource BorderBrushPrimary}" />
+                    </DockPanel>
+
+                    <!-- Пользовательские Regex-правила -->
+                    <Grid Grid.Row="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0"
+                                   Text="Пользовательские регулярные выражения (Regex):"
+                                   FontWeight="Bold"
+                                   Margin="0,0,0,4" />
+
+                        <DataGrid x:Name="CustomRulesGrid"
+                                  Grid.Row="1"
+                                  AutoGenerateColumns="False"
+                                  CanUserAddRows="False"
+                                  CanUserDeleteRows="False"
+                                  SelectionMode="Single"
+                                  FontFamily="Consolas"
+                                  FontSize="12"
+                                  SelectionChanged="CustomRulesGrid_SelectionChanged">
+                            <DataGrid.Columns>
+                                <DataGridCheckBoxColumn Header="Вкл" Binding="{Binding IsEnabled, UpdateSourceTrigger=PropertyChanged}" Width="44" />
+                                <DataGridTextColumn Header="Название" Binding="{Binding Name}" Width="140" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Regex-паттерн" Binding="{Binding Pattern}" Width="*" IsReadOnly="True" />
+                                <DataGridTextColumn Header="Префикс" Binding="{Binding PlaceholderPrefix}" Width="105" IsReadOnly="True" />
+                            </DataGrid.Columns>
+                        </DataGrid>
+
+                        <Grid Grid.Row="2" Margin="0,6,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="135" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="105" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                                <TextBlock Text="Название:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBox x:Name="RuleNameBox" Text="Своё правило" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Margin="0,0,6,0">
+                                <TextBlock Text="Регулярное выражение (проверяется при вводе):" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBox x:Name="RulePatternBox"
+                                         FontFamily="Consolas"
+                                         TextChanged="RulePatternBox_TextChanged" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Префикс:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBox x:Name="RulePrefixBox" FontFamily="Consolas" Text="CUSTOM" />
+                            </StackPanel>
+                        </Grid>
+
+                        <DockPanel Grid.Row="3">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="AddRuleBtn" Content="+ Добавить" Click="AddRuleBtn_Click" IsEnabled="False" />
+                                <Button x:Name="UpdateRuleBtn" Content="Обновить" Click="UpdateRuleBtn_Click" IsEnabled="False" />
+                                <Button Content="Удалить" Margin="0" Click="DeleteRuleBtn_Click" />
+                            </StackPanel>
+                            <TextBlock x:Name="RegexValidationText"
+                                       VerticalAlignment="Center"
+                                       FontSize="11.5"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Text="Введите регулярное выражение для проверки." />
+                        </DockPanel>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- ВКЛАДКА 4: ПРОДВИНУТЫЕ -->
+            <TabItem Header="  Продвинутые  ">
+                <Grid Margin="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Энтропия Шеннона -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="Пороги энтропии Шеннона (Слой 3)" FontWeight="Bold" Margin="0,0,0,6" />
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="Hex-строки (24+ симв.):" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBox x:Name="HexThresholdBox" Width="64" FontFamily="Consolas" Margin="0,0,16,0" />
+
+                            <TextBlock Text="Base64 / Mixed (16+ симв.):" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBox x:Name="Base64ThresholdBox" Width="64" FontFamily="Consolas" Margin="0,0,12,0" />
+
+                            <Button Content="По умолчанию (3.3 / 4.2)" Click="ResetEntropyThresholdsBtn_Click" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <Separator Grid.Row="1" Background="{DynamicResource BorderBrushPrimary}" Margin="0,2,0,10" />
+
+                    <!-- Подкатегории PII и РФ-документы -->
+                    <StackPanel Grid.Row="2" Margin="0,0,0,10">
+                        <TextBlock Text="Подкатегории детектора Email, телефонов и PII (Слой 2)" FontWeight="Bold" Margin="0,0,0,6" />
+                        <WrapPanel Margin="0,0,0,6">
+                            <CheckBox x:Name="PiiEmailCheck" Content="Email-адреса" />
+                            <CheckBox x:Name="PiiPhoneCheck" Content="Телефоны (+7, 8 (9XX), международные)" />
+                            <CheckBox x:Name="PiiCardCheck" Content="Банковские карты (алгоритм Луна)" />
+                        </WrapPanel>
+                        <CheckBox x:Name="PiiRuDocsCheck"
+                                  Content="Включить детекторы РФ-документов: ИНН (10/12 цифр по ФНС) и СНИЛС (контрольное число ПФР)" />
+                    </StackPanel>
+
+                    <!-- Чувствительные ключи Key-Value -->
+                    <DockPanel Grid.Row="3">
+                        <TextBlock DockPanel.Dock="Top"
+                                   Text="Список чувствительных Key-Value ключей Слоя 1 (по одному на строку, поиск по подстроке без учёта регистра):"
+                                   FontWeight="Bold"
+                                   TextWrapping="Wrap"
+                                   Margin="0,0,0,4" />
+                        <TextBox x:Name="SensitiveKeysBox"
+                                 AcceptsReturn="True"
+                                 FontFamily="Consolas"
+                                 FontSize="12"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Auto" />
+                    </DockPanel>
+
+                    <Button Grid.Row="4"
+                            Content="Сбросить список ключей по умолчанию"
+                            HorizontalAlignment="Left"
+                            Margin="0,6,0,0"
+                            Click="ResetSensitiveKeysBtn_Click" />
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Кнопки Сохранить / Отмена -->
+        <StackPanel Grid.Row="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,10,0,0">
+            <Button Content="Сохранить"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Width="115"
+                    IsDefault="True"
+                    Click="SaveBtn_Click" />
+            <Button Content="Отмена"
+                    Width="95"
+                    Margin="4,0,0,0"
+                    IsCancel="True"
+                    Click="CancelBtn_Click" />
+        </StackPanel>
+    </Grid>
+</Window>
