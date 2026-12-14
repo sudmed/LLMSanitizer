@@ -1,0 +1,110 @@
+namespace LLMSanitizer.Core.Models;
+
+/// <summary>
+/// Категория обнаруженного конфиденциального фрагмента.
+/// </summary>
+public enum SecretCategory
+{
+    IpLocal,
+    IpPublic,
+    IpV6,
+    Mac,
+    Token,
+    SecretUrl,
+    Password,
+    Domain,
+    Email,
+    Phone,
+    BankCard,
+    Inn,
+    Snils,
+    Hash,
+    Custom
+}
+
+/// <summary>
+/// Цветовая/логическая группа категории для UI-подсветки и бейджей.
+/// </summary>
+public enum SecretUiGroup
+{
+    Network,
+    TokenOrUrl,
+    Password,
+    DomainOrOther
+}
+
+public static class SecretCategoryExtensions
+{
+    /// <summary>
+    /// Возвращает стандартный префикс плейсхолдера для категории.
+    /// </summary>
+    public static string GetDefaultPrefix(this SecretCategory category) => category switch
+    {
+        SecretCategory.IpLocal => "IP_LOCAL",
+        SecretCategory.IpPublic => "IP_PUBLIC",
+        SecretCategory.IpV6 => "IPV6",
+        SecretCategory.Mac => "MAC",
+        SecretCategory.Token => "TOKEN",
+        SecretCategory.SecretUrl => "SECRET_URL",
+        SecretCategory.Password => "PASSWORD",
+        SecretCategory.Domain => "DOMAIN",
+        SecretCategory.Email => "EMAIL",
+        SecretCategory.Phone => "PHONE",
+        SecretCategory.BankCard => "CARD",
+        SecretCategory.Inn => "INN",
+        SecretCategory.Snils => "SNILS",
+        SecretCategory.Hash => "HASH",
+        SecretCategory.Custom => "CUSTOM",
+        _ => "SECRET"
+    };
+
+    /// <summary>
+    /// Возвращает локализованное название категории для таблицы «Карта замен».
+    /// </summary>
+    public static string GetDisplayName(this SecretCategory category) => category switch
+    {
+        SecretCategory.IpLocal => "IP (лок.)",
+        SecretCategory.IpPublic => "IP (публ.)",
+        SecretCategory.IpV6 => "IPv6",
+        SecretCategory.Mac => "MAC",
+        SecretCategory.Token => "Токен/Ключ",
+        SecretCategory.SecretUrl => "Секретный URL",
+        SecretCategory.Password => "Пароль/Креды",
+        SecretCategory.Domain => "Домен",
+        SecretCategory.Email => "Email",
+        SecretCategory.Phone => "Телефон",
+        SecretCategory.BankCard => "Банк. карта",
+        SecretCategory.Inn => "ИНН",
+        SecretCategory.Snils => "СНИЛС",
+        SecretCategory.Hash => "Энтропия/Хэш",
+        SecretCategory.Custom => "Своё правило",
+        _ => "Секрет"
+    };
+
+    /// <summary>
+    /// Возвращает группу подсветки для правой панели редактора.
+    /// </summary>
+    public static SecretUiGroup GetUiGroup(this SecretCategory category) => category switch
+    {
+        SecretCategory.IpLocal or SecretCategory.IpPublic or SecretCategory.IpV6 or SecretCategory.Mac
+            => SecretUiGroup.Network,
+        SecretCategory.Token or SecretCategory.SecretUrl or SecretCategory.Hash
+            => SecretUiGroup.TokenOrUrl,
+        SecretCategory.Password
+            => SecretUiGroup.Password,
+        _ => SecretUiGroup.DomainOrOther
+    };
+
+    /// <summary>
+    /// Определяет, должно ли сопоставление значений в данной категории игнорировать регистр символов.
+    /// По ТЗ п. 4.1: с учётом регистра для секретов/токенов и без учёта регистра для доменов/IPv6/MAC.
+    /// </summary>
+    public static bool IsCaseInsensitive(this SecretCategory category) =>
+        category is SecretCategory.Domain or SecretCategory.IpV6 or SecretCategory.Mac;
+
+    /// <summary>
+    /// Возвращает нормализованный ключ для детерминированного сопоставления в SessionVault.
+    /// </summary>
+    public static string NormalizeForVault(this SecretCategory category, string originalValue) =>
+        category.IsCaseInsensitive() ? originalValue.ToLowerInvariant() : originalValue;
+}
