@@ -4,70 +4,53 @@
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4)](https://github.com/sudmed/LLMSanitizer)
 [![.NET](https://img.shields.io/badge/.NET-8.0%20LTS-512BD4)](https://dotnet.microsoft.com/download/dotnet/8.0)
-[![Network](https://img.shields.io/badge/Network-100%25%20Offline-2EA043)](#security--privacy)
+[![Network](https://img.shields.io/badge/Network-100%25%20Offline-2EA043)](#security)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/sudmed/LLMSanitizer)](https://github.com/sudmed/LLMSanitizer/releases)
 
-**LLMSanitizer** is a portable, 100% offline Windows 10/11 desktop utility for sanitizing logs, configuration files (OpenWrt/UCI, Nginx, YAML, JSON, INI, `.env`, stack traces), and arbitrary text before pasting them into LLMs. It provides an interactive Total Commander–style side-by-side **BEFORE / AFTER** diff view with deterministic replacements and one-click AI response restoration.
+**LLMSanitizer** is a portable, 100% offline Windows 10/11 desktop utility that helps you quickly strip IP addresses, domains, passwords, tokens, and other sensitive data from logs, configs, and notes before sending them to an LLM (ChatGPT, Claude, Gemini, etc.).
 
 ![LLMSanitizer Interface](docs/screenshot.png)
-*Two-pane synchronized editor (`BEFORE` / `AFTER`) with category-based inline highlighting and the collapsible Replacement Map.*
 
 ---
 
-## Why LLMSanitizer?
+## Why Use It
 
-- **CLI secret scanners are built for CI, not interactive troubleshooting:** Running command-line tools on temporary clipboard snippets gives no visual context and makes it tedious to toggle false positives on the fly.
-- **Web-based sanitizers defeat the purpose:** Pasting production configs, private keys, or firewall dumps into a third-party website introduces the exact data exposure risk you are trying to avoid.
-- **Blind `[REDACTED]` replacement breaks topology:** Replacing every IP, host, and token with an identical `[REDACTED]` tag destroys relationships between nodes, subnets, and endpoints, preventing the LLM from diagnosing routing or configuration bugs.
-- **Deterministic, reversible, human-in-the-loop workflow:** LLMSanitizer maps each unique entity to a consistent placeholder (`<IP_LOCAL_1>`) or syntactically valid RFC fake (`10.255.0.1`), lets you inspect every change side-by-side, and restores real values back into the LLM's suggested fix.
+- **Online tools shouldn't see your configs:** Pasting logs with passwords and internal addresses into a third-party website creates the exact leak you are trying to prevent.
+- **CLI scanners aren't great for quick chat paste:** When you want to glance over a log, uncheck a couple of false positives, and copy the clean result, a side-by-side window is much faster and safer.
+- **Plain `[REDACTED]` breaks context:** If every IP and hostname turns into the same `[REDACTED]` tag, the LLM loses track of which server talks to which. Here, every unique value gets its own numbered replacement, and you can restore the AI's reply back to real values in one click.
 
 ---
 
-## Key Features
+## Features
 
-### 1. Three-Layer Offline Detection Pipeline (No Heavy ML Models)
-- **Layer 1 — Structure-Aware / Key-Value Parser:** Masks only the value while preserving keys, delimiters, and quotes across `key = value`, `key: value`, JSON, YAML, INI, `.env`, OpenWrt/UCI (`option <key> '<val>'`, `list <key> '<val>'`), HTTP headers (`Authorization: Bearer/Basic`, `Cookie`, `Set-Cookie`), connection URIs (`scheme://user:pass@host`), and URL query parameters (`?token=...`, `&api_key=...`). Built-in safeguards ignore boolean flags (`0`, `1`, `true`, `false`, `yes`, `no`, `auto`, `enabled`, `disabled`), empty strings, YAML block scalar indicators (`|`, `>`), and LLM token counter keys (`max_tokens`).
-- **Layer 2 — Precision Patterns, Checksum Validators & Anti-Noise:**
-  - *Network:* Splits IPv4 into private/CGNAT/link-local (`IP_LOCAL`) vs. public (`IP_PUBLIC`) while preserving CIDR suffixes (`/8`..`/32`) and ignoring software versions (`v1.2.3.4`, `1.2.3.4.5`, `Chrome/120.0.6099.109`). Validates IPv6 via `IPAddress.TryParse` with strict rejection of log timestamps (`14:32:10`) and EUI-64 byte dumps. Detects MAC addresses.
-  - *Tokens, Keys & Secret URLs:* Multi-line PEM private keys, JWTs, AWS (`AKIA...`), GitHub (`ghp_...`, `github_pat_...`), GitLab (`glpat-...`), OpenAI/Anthropic (`sk-...`), Slack (`xox...`), Stripe (`sk_live_...`), Telegram Bot tokens, Google API keys, HuggingFace tokens, and URLs containing high-entropy token path segments (`SECRET_URL`).
-  - *Domains & Internal Hosts:* Masks internal zones (`*.local`, `*.lan`, `*.internal`, `*.corp`, `*.home`, `*.localdomain`, `*.arpa`, `*.intranet`), user-defined corporate domains (with all subdomains), and optionally all external domains not in the allowlist.
-  - *Email, Phones & PII:* Email addresses, international and Russian phone numbers (`+7`, `8 (9XX)...`), bank card numbers (**mandatory Luhn checksum validation**), and optional Russian tax/insurance IDs (**INN** 10/12-digit FNS checksum and **SNILS** PFR checksum, disabled by default).
-  - *Custom Rules:* User-defined regular expressions with live syntax validation and instant session-wide manual masking (`Ctrl+M`).
-- **Layer 3 — Shannon Entropy Detector:** Optional toggleable scanner for 16–256 character tokens using dual entropy profiles: hex identifiers/hashes (`24+` hex chars, default $H \ge 3.3$) and mixed Base64 secrets (`16+` chars with letters + digits, default $H \ge 4.2$), with anti-noise filtering for Unix/Windows file paths, camelCase identifiers, and kebab-case package names.
-- **Deterministic Overlap Resolution:** Overlapping matches across layers are resolved by strict priority (`ManualRule` > `CustomRegex` > `PemBlock` > `KeyValueContext` > `SpecificToken` > `Network/PII` > `Entropy`), then by match length, then by start offset. Matching is case-sensitive for secrets/tokens and case-insensitive for domains, IPv6, and MAC addresses.
+### Total Commander–Style Interface
+- **Side-by-side BEFORE / AFTER panes** with line numbers, synchronized scrolling, and color-coded highlights.
+- **Diff-only mode:** Hides unchanged lines so you can review huge logs quickly. **Copy All** always copies the full sanitized text.
+- **Built-in text search (`Search`):** Collapsible search bar with match highlighting, prev/next navigation, case-sensitivity toggle, and scope selection (left, right, or both panes).
+- **Replacement Map:** Collapsible table at the bottom listing every detected secret. Turn off any false positive with a single checkbox.
+- **Right-click Allowlist & Blacklist:** Select any text in the left pane → right-click → add it to the **Allowlist** (never mask) or **Blacklist** (always mask) for the current session or permanently. Both lists can also be managed in Settings.
+- **Everyday conveniences:** Drag & Drop files (auto-detects UTF-8 and Windows-1251), Light and Dark themes, tooltips on buttons and filters, and background system tray mode (closing with `[X]` hides the window to the tray; the tray menu lets you sanitize the clipboard or restore an AI reply in one click).
 
-### 2. Two Replacement Styles
-- **Placeholders (Default):** Explicit tags such as `<IP_LOCAL_1>`, `<IP_PUBLIC_1>`, `<IPV6_1>`, `<MAC_1>`, `<SECRET_URL_1>`, `<TOKEN_1>`, `<PASSWORD_1>`, `<DOMAIN_1>`, `<EMAIL_1>`, `<HASH_1>`.
-- **Valid Syntax (RFC Fakes):** Preserves strict JSON, YAML, XML, and UCI parser compatibility using RFC-reserved ranges:
-  - `IP_LOCAL` → `10.255.0.1`, `10.255.0.2`, ...
-  - `IP_PUBLIC` → `192.0.2.1`..`254` (RFC 5737 `TEST-NET-1`, then `198.51.100.x`, `203.0.113.x`)
-  - `IPV6` → `2001:db8::1`, `2001:db8::2`, ... (RFC 3849)
-  - `MAC` → `02:00:00:00:00:01`, ...
-  - `DOMAIN` / `EMAIL` / `SECRET_URL` → `host1.example.invalid`, `user1@example.invalid`, `https://sanitized1.example.invalid/redacted` (RFC 2606)
-  - `TOKEN` / `PASSWORD` / `HASH` → `REDACTED_TOKEN_1`, `REDACTED_PASS_1`, `REDACTED_HASH_1`
+### What It Detects and Masks
+- **Network:** Private and public IPv4 addresses (preserving `/24` CIDR masks), IPv6, and MAC addresses (including Cisco format `00ab.cdef.1122`).
+- **Domains & hosts:** All real domains except those in the allowlist (Google, GitHub, Apple, Microsoft, etc.), hostnames in shell prompts (`user@host:`), and domains in `search`/`domain` directives. Filenames (`resolv.conf`) and SQL tables (`public.org`) are left untouched.
+- **Passwords & credentials:** `key=value` and `key: value` pairs in both English and Russian (`Пароль`, `Пароль ЭЦП`, `Ключ активации`, `Логин`, `Владелец`, `Сертификат`), `email:password` and `login:password` pairs, bracket/dictionary syntax (`gitlab_rails['db_password']`), inline CLI/MikroTik parameters (`user=...`, `serial number`, `software id`), HTTP auth headers, and standalone complex passwords.
+- **Tokens, keys & proxy links:** PEM private keys, JWTs, AWS / GitHub / GitLab / OpenAI / Telegram / Stripe / Slack tokens, certificate thumbprints, subscription URLs with tokens, and proxy URIs (`vless://`, `hysteria2://`, `trojan://`, `ss://` — masks the UUID/token and server while keeping query parameters intact).
+- **Personal data (PII):** Emails, phone numbers, usernames in home paths (`/home/ivanov`, `C:\Users\ivanov`), bank card numbers (validated by Luhn checksum and card network prefix), plus optional Russian INN and SNILS detectors (can be enabled in Settings).
+- **Entropy (optional toggle):** Catches random high-entropy hashes and non-standard tokens that don't match fixed patterns. Off by default; enable whenever needed.
+- **Custom rules:** Add your own regular expressions and internal domains in Settings.
 
-### 3. Reversible De-Sanitization ("Restore AI Response")
-- Keeps a bidirectional `Original <-> Replaced` table in RAM for the active session.
-- Paste the LLM's reply into the **Restore AI Response** dialog (or use the system tray action) to substitute all placeholders and RFC fakes back to your real IPs, URLs, and hostnames. Keys are matched in descending length order without chained re-substitution, preventing `<IP_LOCAL_1>` vs. `<IP_LOCAL_10>` prefix collisions.
-
-### 4. Total Commander–Style Dual-Pane UI
-- **AvalonEdit Engine:** High-speed rendering on large logs, line numbering, synchronized vertical and horizontal scrolling, Light and Dark themes, and configurable monospace font size.
-- **Category Color Coding:** Coral highlighting for detected secrets in the `BEFORE` pane; pastel category badges and highlights (Network, Token/URL, Password, Domain/Other) in the `AFTER` pane.
-- **Diff-Only Mode (`±2` context lines):** Collapses unchanged regions into `--- skipped N lines ---` markers for rapid inspection while **Copy All** always copies the complete sanitized document.
-- **Interactive Replacement Map:** Collapsible bottom `DataGrid` listing every unique secret, category badge, replacement, and occurrence count. Uncheck any row to immediately unmask a false positive, double-click to jump to its first occurrence, or right-click to add it to the permanent allowlist.
-- **File & Drag-and-Drop Support:** Opens files directly or via Drag & Drop with automatic BOM / UTF-8 / Windows-1251 encoding detection.
-
-### 5. Background Tray Workflow & Performance
-- **System Tray Resident:** Closing the window (`[X]`) minimizes the app to the Windows system tray. Includes tray menu actions for one-click silent clipboard sanitization and AI response restoration.
-- **Global Hotkey (`Ctrl+Alt+S`):** Configurable Win32 hotkey brings the window to the foreground, pastes clipboard text, and runs sanitization immediately.
-- **Single-Instance & Native Speed:** `Mutex` + `NamedPipe` activation prevents duplicate instances. SIMD/Span scanners and compiled DFAs process 10,000-line logs in tens of milliseconds; native Win32 clipboard I/O avoids OLE freeze delays.
+### Two Replacement Styles & AI Reply Restore
+- **Placeholders:** `<IP_LOCAL_1>`, `<DOMAIN_1>`, `<PASSWORD_1>`, `<TOKEN_1>`.
+- **Valid Syntax:** Uses RFC-reserved test addresses (`10.255.0.1`, `192.0.2.1`, `2001:db8::1`, `host1.example.invalid`, `REDACTED_PASS_1`) so JSON, YAML, XML, and network configs stay syntactically valid.
+- **Restore AI Response:** When the LLM sends back a fixed config containing placeholders or fake addresses, click **Restore AI Response**, paste the reply, and your real IPs, domains, and links are put right back in place.
 
 ---
 
 ## Before / After Example
 
-**Input (`BEFORE` — fictional OpenWrt UCI snippet):**
+**Before (fictional config snippet):**
 ```ini
 config proxy 'main'
     option ipv6_support '0'
@@ -79,7 +62,7 @@ config proxy 'main'
     option active_node 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
 ```
 
-**Output (`AFTER` — Valid Syntax mode with Entropy enabled):**
+**After (Valid Syntax mode, with Entropy enabled):**
 ```ini
 config proxy 'main'
     option ipv6_support '0'
@@ -91,102 +74,55 @@ config proxy 'main'
     option active_node 'REDACTED_HASH_1'
 ```
 
-<details>
-<summary>Show output in <b>Placeholders</b> mode</summary>
-
-```ini
-config proxy 'main'
-    option ipv6_support '0'
-    option upstream_endpoint '<IP_PUBLIC_1>'
-    list lan_bypass_ips '<IP_LOCAL_1>'
-    list lan_bypass_ips '<IP_LOCAL_2>'
-    list subscription_url '<SECRET_URL_1>'
-    list subscription_url 'http://127.0.0.1/local_rules.txt'
-    option active_node '<HASH_1>'
-```
-</details>
-
-Notice that boolean `'0'` and the allowlisted localhost URL `http://127.0.0.1/local_rules.txt` remain untouched, while distinct LAN IPs receive distinct deterministic replacements.
+The `'0'` flag and localhost address `127.0.0.1` remain untouched, while each unique IP and subscription URL gets its own consistent replacement.
 
 ---
 
-## Security & Privacy
+## Security
 
-- **Zero-Network Architecture:** The codebase contains zero networking APIs (`HttpClient`, `WebRequest`, `Sockets` connections, DNS lookups, telemetry, or auto-updaters). Operation is 100% local and offline, verifiable by auditing the source tree.
-- **Zero-Leak (RAM-Only Secrets):** Raw input text, sanitized output, manual session rules, and the `SessionVault` mapping table exist **exclusively in process RAM** and are never written to disk, temp files, or logs. Clicking **Clear** wipes the in-memory vault immediately.
-- **Portable Configuration:** Only UI preferences, allowlist entries, custom domain names, and user regex patterns are saved to `config.json` next to the executable (with automatic fallback to `%AppData%\LLMSanitizer\config.json` if the application directory is read-only).
-- **ReDoS Protection:** Regular expressions use `RegexOptions.NonBacktracking` DFAs or strict `200 ms` execution timeouts alongside linear `ReadOnlySpan<char>` scanners.
+- **100% offline:** Zero network calls, telemetry, or update checks in the codebase. Clickable hyperlinks are disabled inside the editors so you can't accidentally open a URL in your browser.
+- **RAM-only secrets:** Your input text, sanitized output, and replacement map stay strictly in memory and are never written to disk. Clicking **Clear** or exiting wipes them immediately.
+- **Portable settings:** `config.json` is stored next to the `.exe` (or in `%AppData%\LLMSanitizer\` if the folder is read-only) and saves only your theme, allowlist/blacklist, and custom rules.
 
 ---
 
 ## Installation & Build
 
-### Prebuilt Releases
-Download the latest binary from the [Releases](https://github.com/sudmed/LLMSanitizer/releases) page:
-- **`LLMSanitizer-win-x64-standalone.exe`** (~75 MB) — Self-contained single-file executable. Runs out of the box on clean Windows 10/11 x64 systems without installing .NET.
-- **`LLMSanitizer-win-x64-dotnet8.exe`** (~3–5 MB) — Framework-dependent single-file executable. Requires the [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) and offers the fastest startup and smallest footprint.
+### Download a Ready-Made `.exe`
+Grab the latest release for Windows 10/11 (x64) from the [Releases](https://github.com/sudmed/LLMSanitizer/releases) page:
+
+- **`LLMSanitizer-win-x64-standalone.exe`** (~75 MB) — Self-contained executable; runs on any Windows 10/11 PC without installing .NET.
+- **`LLMSanitizer-win-x64-dotnet8.exe`** (~3–5 MB) — Lightweight build if you already have [.NET 8.0 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) installed.
 
 ### Build from Source
-**Prerequisites:** Windows 10/11 (x64) and [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+Requires Windows 10/11 (x64) and [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0). Run in PowerShell:
 
-```bash
+```powershell
 git clone https://github.com/sudmed/LLMSanitizer.git
 cd LLMSanitizer
 
-# Run unit tests and 10,000-line performance benchmark
+# Run unit tests
 dotnet test -c Release
 
-# Option A: Publish self-contained single-file .exe (no runtime required)
-dotnet publish LLMSanitizer.App/LLMSanitizer.App.csproj -c Release -r win-x64 \
-  --self-contained true \
-  -p:PublishSingleFile=true \
-  -p:IncludeNativeLibrariesForSelfExtract=true \
-  -p:PublishReadyToRun=true
+# Standalone .exe (no .NET required on target PC)
+dotnet publish LLMSanitizer.App\LLMSanitizer.App.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -o .\dist
 
-# Option B: Publish lightweight single-file .exe (requires .NET 8 Desktop Runtime)
-dotnet publish LLMSanitizer.App/LLMSanitizer.App.csproj -c Release -r win-x64 \
-  --self-contained false \
-  -p:PublishSingleFile=true \
-  -p:PublishReadyToRun=true
+# Lightweight .exe (requires .NET 8 Desktop Runtime)
+dotnet publish LLMSanitizer.App\LLMSanitizer.App.csproj -c Release -r win-x64 --self-contained false -p:EnableCompressionInSingleFile=false -p:PublishSingleFile=true -p:PublishReadyToRun=true -o .\dist
 ```
 
 ---
 
-## Keyboard Shortcuts
+## Project Structure
 
-| Shortcut | Scope | Action |
-| :--- | :--- | :--- |
-| `Ctrl+Alt+S` | Global (Windows) | Restore window from tray, paste clipboard text, and sanitize immediately (configurable) |
-| `Ctrl+V` | Main Window / Left Pane | Paste text from clipboard and trigger sanitization |
-| `Ctrl+M` | Left Pane (selection) | **Mask Everywhere** — mask all occurrences of the selected text in the current session |
-| `F3` / `Shift+F3` | Left Pane | Jump to next / previous replacement |
-| `Ctrl+C` | Left / Right Pane | Copy selected text fragment |
-| `Ctrl+Q` | Main Window | Completely exit the application and release tray icon & global hotkey |
-| `[X]` (Close button) | Main Window | Hide window to the Windows system tray |
+- `LLMSanitizer.Core` — Detection and sanitization engine (pure .NET 8, no UI dependencies).
+- `LLMSanitizer.App` — Windows desktop app (WPF + AvalonEdit + system tray).
+- `LLMSanitizer.Tests` — Automated tests for configs, logs, false positives, and response restoration.
 
 ---
 
-## Project Architecture
+## License & Note
 
-```text
-LLMSanitizer/
-├── LLMSanitizer.Core/       # Platform-independent sanitization engine (.NET 8, zero UI dependencies)
-│   ├── Models/              # SecretMatch, SanitizeOptions, SanitizeResult, VaultEntry, CustomRule
-│   ├── Detectors/           # Layer 1 (KeyValue), Layer 2 (Network, Token, Domain, PII, Custom), Layer 3 (Entropy)
-│   │   └── Validators/      # Luhn, INN (FNS), SNILS (PFR), and URL allowlist/token-path validators
-│   └── Engine/              # SanitizationPipeline, OverlapResolver (AVL), SessionVault, DeSanitizer, FakeValueGenerator
-├── LLMSanitizer.App/        # Windows desktop client (WPF + AvalonEdit + native Win32/NotifyIcon)
-│   ├── Controls/            # SanitizerColorizer (O(log N) line transformer) & DiffViewHelper
-│   ├── Services/            # ConfigService, ClipboardService (Win32), GlobalHotkeyService, TrayService, SingleInstanceService
-│   ├── Themes/              # LightTheme.xaml & DarkTheme.xaml
-│   └── Views/               # MainWindow, SettingsWindow, RestoreDialog
-└── LLMSanitizer.Tests/      # xUnit test suite (UCI/JSON/YAML tests, anti-noise, round-trip DeSanitizer, 10k-line benchmark)
-```
+Licensed under the [MIT License](LICENSE).
 
----
-
-## License & Disclaimer
-
-Distributed under the [MIT License](LICENSE).
-
-**Disclaimer:** LLMSanitizer is an engineering aid designed to substantially reduce the risk of accidental credential and topology leaks when working with LLMs. Automated pattern and entropy detection cannot guarantee 100% coverage of arbitrary domain-specific or unstructured secrets. You remain solely responsible for performing a final visual review of the sanitized output before transmitting sensitive data to any external service.
+This tool significantly reduces the chance of leaking secrets, but no automatic filter can guarantee 100% detection of every custom or unusual string. Always give the right pane and Replacement Map a quick visual check before pasting sensitive text into an external AI service.
