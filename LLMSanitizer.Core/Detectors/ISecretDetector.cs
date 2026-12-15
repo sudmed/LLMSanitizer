@@ -11,6 +11,7 @@ public sealed class DetectionContext
     public required string Input { get; init; }
     public required SanitizeOptions Options { get; init; }
     public required Allowlist Allowlist { get; init; }
+    public required SessionVault Vault { get; init; }
     public required IReadOnlyList<(int Start, int End)> SafeAllowlistedUrlSpans { get; init; }
     public required CancellationToken CancellationToken { get; init; }
 

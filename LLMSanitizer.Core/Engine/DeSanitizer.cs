@@ -21,8 +21,8 @@ public static class DeSanitizer
         if (string.IsNullOrEmpty(sanitizedOrAiText) || reverseMappings is null || reverseMappings.Count == 0)
             return sanitizedOrAiText ?? string.Empty;
 
-        // Сортируем ключи строго по убыванию длины (чтобы <IP_LOCAL_10> или 10.255.0.10
-        // обрабатывались раньше <IP_LOCAL_1> и 10.255.0.1)
+        // Сортируем ключи строго по убыванию длины (чтобы <IP_LOCAL_10>, 10.255.0.10 или host1.example.invalid
+        // обрабатывались раньше <IP_LOCAL_1>, 10.255.0.1 и host1)
         var orderedKeys = reverseMappings
             .Where(static kv => !string.IsNullOrEmpty(kv.Key))
             .OrderByDescending(static kv => kv.Key.Length)
@@ -41,6 +41,8 @@ public static class DeSanitizer
             if (keyLen > sanitizedOrAiText.Length)
                 continue;
 
+            bool startsWithAlnum = char.IsAsciiLetterOrDigit(replacedKey[0]);
+            bool startsWithLetter = char.IsAsciiLetter(replacedKey[0]);
             bool endsWithDigit = char.IsAsciiDigit(replacedKey[^1]);
             int searchFrom = 0;
 
@@ -51,12 +53,20 @@ public static class DeSanitizer
                     break;
 
                 int end = idx + keyLen;
-
-                // Если ключ заканчивается на цифру (например 10.255.0.1 или REDACTED_TOKEN_1),
-                // не заменяем его внутри более длинного числа (например 10.255.0.100).
                 bool boundaryOk = true;
-                if (endsWithDigit && end < sanitizedOrAiText.Length && char.IsAsciiDigit(sanitizedOrAiText[end]))
+
+                // Защита для буквенно-цифровых RFC-фейков (host1, user1, 10.255.0.1, REDACTED_TOKEN_1):
+                // не заменяем их внутри более длинных идентификаторов или чисел (ghost1, superuser1, 10.255.0.100)
+                if (startsWithAlnum && idx > 0 && char.IsAsciiLetterOrDigit(sanitizedOrAiText[idx - 1]))
+                {
                     boundaryOk = false;
+                }
+                else if (endsWithDigit && end < sanitizedOrAiText.Length)
+                {
+                    char nextChar = sanitizedOrAiText[end];
+                    if (char.IsAsciiDigit(nextChar) || (startsWithLetter && char.IsAsciiLetter(nextChar)))
+                        boundaryOk = false;
+                }
 
                 if (boundaryOk && !IsRangeOccupied(occupied, idx, end))
                 {

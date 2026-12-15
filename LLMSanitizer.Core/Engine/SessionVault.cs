@@ -3,7 +3,8 @@ using LLMSanitizer.Core.Models;
 namespace LLMSanitizer.Core.Engine;
 
 /// <summary>
-/// Потокобезопасное сессионное хранилище соответствий (OriginalValue &lt;-&gt; ReplacedValue).
+/// Потокобезопасное сессионное хранилище соответствий (OriginalValue &lt;-&gt; ReplacedValue)
+/// и контекстно обнаруженных сущностей текущей сессии (домены resolv.conf, хосты и пользователи).
 /// Хранится исключительно в оперативной памяти (RAM) и никогда не сохраняется на диск.
 /// </summary>
 public sealed class SessionVault
@@ -26,6 +27,10 @@ public sealed class SessionVault
     private readonly Dictionary<string, StoredSecret> _byVaultKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _countersByPrefix = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _reverseMap = new(StringComparer.Ordinal);
+
+    private readonly HashSet<string> _discoveredInternalDomains = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _discoveredHostnames = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _discoveredUsernames = new(StringComparer.Ordinal);
 
     public int Count
     {
@@ -82,6 +87,63 @@ public sealed class SessionVault
         }
     }
 
+    public void AddDiscoveredInternalDomain(string domain)
+    {
+        if (string.IsNullOrWhiteSpace(domain))
+            return;
+
+        lock (_syncRoot)
+        {
+            _discoveredInternalDomains.Add(domain.Trim().Trim('.'));
+        }
+    }
+
+    public List<string> GetDiscoveredInternalDomainsSnapshot()
+    {
+        lock (_syncRoot)
+        {
+            return [.. _discoveredInternalDomains];
+        }
+    }
+
+    public void AddDiscoveredHostname(string hostname)
+    {
+        if (string.IsNullOrWhiteSpace(hostname))
+            return;
+
+        lock (_syncRoot)
+        {
+            _discoveredHostnames.Add(hostname.Trim());
+        }
+    }
+
+    public List<string> GetDiscoveredHostnamesSnapshot()
+    {
+        lock (_syncRoot)
+        {
+            return [.. _discoveredHostnames];
+        }
+    }
+
+    public void AddDiscoveredUsername(string username)
+    {
+        if (string.IsNullOrWhiteSpace(username) || username.Length < 3)
+            return;
+
+        lock (_syncRoot)
+        {
+            _discoveredUsernames.Add(username);
+        }
+    }
+
+    public List<string> GetDiscoveredUsernamesSnapshot()
+    {
+        lock (_syncRoot)
+        {
+            return [.. _discoveredUsernames];
+        }
+    }
+
     /// <summary>
     /// Возвращает снимок всех пар (ReplacedValue -&gt; OriginalValue) для десанитизации.
     /// </summary>
@@ -94,7 +156,7 @@ public sealed class SessionVault
     }
 
     /// <summary>
-    /// Полностью очищает сессионную таблицу соответствий и сбрасывает счётчики индексов.
+    /// Полностью очищает сессионную таблицу соответствий, контекстные сущности и сбрасывает счётчики индексов.
     /// </summary>
     public void Clear()
     {
@@ -103,6 +165,9 @@ public sealed class SessionVault
             _byVaultKey.Clear();
             _countersByPrefix.Clear();
             _reverseMap.Clear();
+            _discoveredInternalDomains.Clear();
+            _discoveredHostnames.Clear();
+            _discoveredUsernames.Clear();
         }
     }
 }

@@ -1,17 +1,41 @@
+using System.Text.RegularExpressions;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.Core.Detectors;
 
 /// <summary>
 /// Слой 2 (Категория «Домены и внутренние хосты»):
-/// Высокоскоростной однопроходный SIMD-сканер доменных имён без Regex backtracking:
+/// - Контекстные директивы /etc/resolv.conf: search / domain -&gt; внутренние домены сессии.
+/// - Корпоративные префиксы многоуровневых доменов: int., internal., corp., intra., intranet., lan., ad., dc01., dc02.
 /// - Внутренние/локальные зоны: *.local, *.lan, *.internal, *.corp, *.home, *.localdomain, *.arpa, *.intranet.
 /// - Пользовательский список доменов (домен и все его поддомены).
+/// - Имена хостов из shell-промптов и SSH-упоминаний (user@hostname[:#$~] -&gt; &lt;HOST_1&gt; / host1).
 /// - Опциональный режим «Маскировать все внешние домены (кроме белого списка)».
 /// </summary>
 public sealed class DomainDetector : ISecretDetector
 {
-    private static readonly HashSet<string> FileExtensionStopList = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
+
+    // Директивы /etc/resolv.conf: "search dom1 dom2" и "domain dom1"
+    private static readonly Regex ResolvConfDirectiveRegex = new(
+        @"^[ \t]*(?:search|domain)[ \t]+([^\r\n#;'""]+)",
+        RegexOptions.Compiled | RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        RegexTimeout);
+
+    private static readonly string[] CorporateSubdomainPrefixes =
+    [
+        "int.",
+        "internal.",
+        "corp.",
+        "intra.",
+        "intranet.",
+        "lan.",
+        "ad.",
+        "dc01.",
+        "dc02."
+    ];
+
+    public static readonly HashSet<string> FileExtensionStopList = new(StringComparer.OrdinalIgnoreCase)
     {
         "json", "yaml", "yml", "xml", "conf", "cfg", "ini", "env", "txt", "log",
         "exe", "dll", "sys", "msi", "bat", "cmd", "ps1", "vbs",
@@ -53,6 +77,20 @@ public sealed class DomainDetector : ISecretDetector
         if (string.IsNullOrEmpty(input))
             return;
 
+        // 1. Извлекаем контекстные домены из директив /etc/resolv.conf (search / domain)
+        ExtractResolvConfDomains(context);
+
+        // 2. Извлекаем и маскируем внутренние хосты из shell-промптов и SSH-упоминаний (user@hostname[:#$~])
+        if (input.Contains('@'))
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            DetectShellPromptHosts(context, results);
+        }
+
+        // Распространяем ранее обнаруженные в сессии имена хостов (длиной >= 3) как отдельные слова
+        PropagateDiscoveredHostnames(context, results);
+
+        // 3. Основной однопроходный SIMD-сканер доменных имён с точкой
         ReadOnlySpan<char> fullSpan = input.AsSpan();
         int firstDot = fullSpan.IndexOf('.');
         if (firstDot < 0)
@@ -65,16 +103,20 @@ public sealed class DomainDetector : ISecretDetector
                 internalZones.Add(z.Trim().TrimStart('.'));
         }
 
-        var customDomains = new List<string>(context.Options.CustomDomains.Count);
+        var effectiveCustomDomains = new List<string>(context.Options.CustomDomains.Count + 4);
         foreach (string d in context.Options.CustomDomains)
         {
             if (!string.IsNullOrWhiteSpace(d))
-                customDomains.Add(d.Trim().TrimStart('.'));
+                effectiveCustomDomains.Add(d.Trim().TrimStart('.'));
+        }
+
+        foreach (string discoveredDom in context.Vault.GetDiscoveredInternalDomainsSnapshot())
+        {
+            if (!effectiveCustomDomains.Contains(discoveredDom, StringComparer.OrdinalIgnoreCase))
+                effectiveCustomDomains.Add(discoveredDom);
         }
 
         bool maskAllExternal = context.Options.MaskAllExternalDomains;
-        if (!maskAllExternal && internalZones.Count == 0 && customDomains.Count == 0)
-            return;
 
         int totalLen = fullSpan.Length;
         int pos = firstDot;
@@ -87,7 +129,6 @@ public sealed class DomainDetector : ISecretDetector
 
             int dotIdx = pos + relDot;
 
-            // Расширяемся влево и вправо по допустимым символам домена [A-Za-z0-9.-]
             int start = dotIdx;
             while (start > 0 && IsDomainTokenChar(fullSpan[start - 1]))
                 start--;
@@ -96,10 +137,8 @@ public sealed class DomainDetector : ISecretDetector
             while (end < totalLen && IsDomainTokenChar(fullSpan[end]))
                 end++;
 
-            // Продвигаем pos сразу за весь токен — каждый IP/версия/многоуровневый домен посещается строго 1 раз!
             pos = end + 1;
 
-            // Отсекаем ведущие и замыкающие точки/дефисы (например точка в конце предложения "router.lan.")
             while (start < end && fullSpan[start] is '.' or '-')
                 start++;
             while (end > start && fullSpan[end - 1] is '.' or '-')
@@ -111,7 +150,7 @@ public sealed class DomainDetector : ISecretDetector
 
             ReadOnlySpan<char> domainSpan = fullSpan.Slice(start, len);
 
-            // Быстрый отсев всех IPv4 и версий ПО (192.168.1.1, 1.2.3.4): последний символ — не буква!
+            // Быстрый отсев всех IPv4 и версий ПО (192.168.1.1, 1.2.3.4)
             if (!char.IsAsciiLetter(domainSpan[^1]))
                 continue;
 
@@ -126,31 +165,333 @@ public sealed class DomainDetector : ISecretDetector
             if (tldSpan.Length is < 2 or > 24 || !IsAllAsciiLetters(tldSpan))
                 continue;
 
-            bool isCustom = MatchesCustomDomainSpan(domainSpan, customDomains);
-            bool isInternal = !isCustom && MatchesInternalZoneSpan(tldSpan, internalZones);
+            bool isCustomOrContextual = MatchesCustomDomainSpan(domainSpan, effectiveCustomDomains);
+            bool isInternalZone = !isCustomOrContextual && MatchesInternalZoneSpan(tldSpan, internalZones);
+            bool isCorpPrefixed = !isCustomOrContextual && !isInternalZone && HasCorporateSubdomainPrefix(domainSpan, tldSpan);
 
-            if (!isCustom && !isInternal && !maskAllExternal)
+            if (!isCustomOrContextual && !isInternalZone && !isCorpPrefixed && !maskAllExternal)
                 continue;
 
             if (!IsValidDomainLabels(domainSpan))
                 continue;
 
-            if (!isCustom && context.IsInsideSafeAllowlistedUrl(start, end))
+            if (!isCustomOrContextual && context.IsInsideSafeAllowlistedUrl(start, end))
                 continue;
 
             string candidate = input.Substring(start, len);
             if (context.ShouldSkipValue(candidate))
                 continue;
 
-            if (!isCustom && context.Allowlist.IsAllowedHost(candidate))
+            if (!isCustomOrContextual && context.Allowlist.IsAllowedHost(candidate))
                 continue;
 
-            if (isCustom || isInternal || IsLikelyExternalDomain(input, start, candidate, tldSpan.ToString()))
+            if (isCustomOrContextual || isInternalZone || isCorpPrefixed || IsLikelyExternalDomain(input, start, candidate, tldSpan.ToString()))
             {
                 results.Add(new SecretMatch(start, len, candidate, SecretCategory.Domain, MatchPriority.NetworkOrPii));
             }
         }
     }
+
+    private static void ExtractResolvConfDomains(DetectionContext context)
+    {
+        string input = context.Input;
+        if (!input.Contains("search", StringComparison.OrdinalIgnoreCase) &&
+            !input.Contains("domain", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (Match m in ResolvConfDirectiveRegex.Matches(input))
+            {
+                string argsLine = m.Groups[1].Value.Trim();
+                if (string.IsNullOrEmpty(argsLine) || !argsLine.Contains('.'))
+                    continue;
+
+                string[] tokens = argsLine.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+                if (tokens.Length == 0)
+                    continue;
+
+                // В настоящем /etc/resolv.conf уже первый аргумент после search/domain является валидным доменом
+                if (!IsResolvConfDomainToken(tokens[0]))
+                    continue;
+
+                foreach (string rawTok in tokens)
+                {
+                    string tok = rawTok.Trim().TrimEnd('.');
+                    if (!IsResolvConfDomainToken(tok))
+                        continue;
+
+                    if (context.Allowlist.IsAllowedHost(tok) || context.ShouldSkipValue(tok))
+                        continue;
+
+                    context.Vault.AddDiscoveredInternalDomain(tok);
+                }
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+        }
+    }
+
+    private static bool IsResolvConfDomainToken(string token)
+    {
+        ReadOnlySpan<char> span = token.AsSpan().TrimEnd('.');
+        if (!IsValidDomainLabels(span))
+            return false;
+
+        int lastDot = span.LastIndexOf('.');
+        if (lastDot <= 0)
+            return false;
+
+        ReadOnlySpan<char> tld = span[(lastDot + 1)..];
+        if (tld.Length is < 2 or > 24 || !IsAllAsciiLetters(tld))
+            return false;
+
+        return !FileExtensionStopList.Contains(tld.ToString());
+    }
+
+    private static bool HasCorporateSubdomainPrefix(ReadOnlySpan<char> domainSpan, ReadOnlySpan<char> tldSpan)
+    {
+        // Многоуровневый домен должен содержать минимум 2 точки (например int.company.ru или int.d-ks.domain.ru)
+        int firstDot = domainSpan.IndexOf('.');
+        int lastDot = domainSpan.LastIndexOf('.');
+        if (firstDot <= 0 || firstDot == lastDot)
+            return false;
+
+        for (int i = 0; i < CorporateSubdomainPrefixes.Length; i++)
+        {
+            if (domainSpan.StartsWith(CorporateSubdomainPrefixes[i].AsSpan(), StringComparison.OrdinalIgnoreCase))
+            {
+                // Защита от имён файлов вида "int.config.json" или "internal.settings.xml"
+                return !FileExtensionStopList.Contains(tldSpan.ToString());
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Обнаруживает имена хостов в shell-промптах и SSH/SCP-строках формата
+    /// user@hostname: / user@hostname# / user@hostname$ / user@hostname~ / [user@hostname ~]$
+    /// </summary>
+    private static void DetectShellPromptHosts(DetectionContext context, List<SecretMatch> results)
+    {
+        string input = context.Input;
+        int totalLen = input.Length;
+        int pos = 0;
+
+        while (pos < totalLen)
+        {
+            int atIdx = input.IndexOf('@', pos);
+            if (atIdx < 0)
+                break;
+
+            pos = atIdx + 1;
+
+            if (!TryParseShellUserAndHostAt(
+                    input,
+                    atIdx,
+                    out _,
+                    out _,
+                    out int hostStart,
+                    out int hostLen,
+                    out bool hostHasDot))
+            {
+                continue;
+            }
+
+            // Если хост является многоуровневым FQDN с точкой (например user@srv.corp.local:),
+            // его обработает основной доменный сканер как <DOMAIN_N>; короткие имена (front01) маскируем как <HOST_N>
+            if (hostHasDot)
+                continue;
+
+            string host = input.Substring(hostStart, hostLen);
+            if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (context.ShouldSkipValue(host) || context.Allowlist.IsAllowedHost(host))
+                continue;
+
+            results.Add(new SecretMatch(hostStart, hostLen, host, SecretCategory.Host, MatchPriority.NetworkOrPii));
+
+            if (host.Length >= 3)
+            {
+                context.Vault.AddDiscoveredHostname(host);
+            }
+        }
+    }
+
+    private static void PropagateDiscoveredHostnames(DetectionContext context, List<SecretMatch> results)
+    {
+        List<string> hosts = context.Vault.GetDiscoveredHostnamesSnapshot();
+        if (hosts.Count == 0)
+            return;
+
+        string input = context.Input;
+
+        foreach (string host in hosts)
+        {
+            if (host.Length < 3 || context.ShouldSkipValue(host) || context.Allowlist.IsAllowedHost(host))
+                continue;
+
+            int searchFrom = 0;
+            while (searchFrom <= input.Length - host.Length)
+            {
+                int idx = input.IndexOf(host, searchFrom, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0)
+                    break;
+
+                int end = idx + host.Length;
+                searchFrom = idx + 1;
+
+                // Границы слова (и не часть FQDN с точкой, который маскируется целиком как Domain)
+                if (idx > 0 && (IsHostnameWordAdjacent(input[idx - 1]) || input[idx - 1] == '.'))
+                    continue;
+
+                if (end < input.Length && (IsHostnameWordAdjacent(input[end]) || input[end] == '.'))
+                    continue;
+
+                if (context.IsInsideSafeAllowlistedUrl(idx, end))
+                    continue;
+
+                string actualSlice = input.Substring(idx, host.Length);
+                results.Add(new SecretMatch(idx, host.Length, actualSlice, SecretCategory.Host, MatchPriority.NetworkOrPii));
+                searchFrom = end;
+            }
+        }
+    }
+
+    private static bool IsHostnameWordAdjacent(char c) =>
+        char.IsAsciiLetterOrDigit(c) || c is '_' or '-';
+
+    /// <summary>
+    /// Общий парсер конструкции shell-промпта / SSH вида user@hostname[:#$~] вокруг позиции '@'.
+    /// Исключает URI-креды вида scheme://user:password@host:port.
+    /// </summary>
+    public static bool TryParseShellUserAndHostAt(
+        string input,
+        int atIdx,
+        out int userStart,
+        out int userLen,
+        out int hostStart,
+        out int hostLen,
+        out bool hostHasDot)
+    {
+        userStart = 0;
+        userLen = 0;
+        hostStart = 0;
+        hostLen = 0;
+        hostHasDot = false;
+
+        int totalLen = input.Length;
+        if (atIdx <= 0 || atIdx >= totalLen - 1)
+            return false;
+
+        // 1. Извлекаем user слева от '@'
+        int uStart = atIdx;
+        while (uStart > 0 && IsShellUserChar(input[uStart - 1]))
+            uStart--;
+
+        int uLen = atIdx - uStart;
+        if (uLen is < 1 or > 32)
+            return false;
+
+        // Первый символ имени пользователя — буква или '_'
+        char firstUserChar = input[uStart];
+        if (!char.IsAsciiLetter(firstUserChar) && firstUserChar != '_')
+            return false;
+
+        // Перед user НЕ должно быть ':' (исключает URI-креды "scheme://user:password@host") или других букв/цифр/точек
+        if (uStart > 0)
+        {
+            char beforeUser = input[uStart - 1];
+            if (char.IsAsciiLetterOrDigit(beforeUser) || beforeUser is ':' or '/' or '\\' or '@' or '%')
+                return false;
+        }
+
+        // 2. Извлекаем hostname справа от '@'
+        int hStart = atIdx + 1;
+        int hEnd = hStart;
+        bool hasLetterInHost = false;
+
+        while (hEnd < totalLen && IsShellHostChar(input[hEnd]))
+        {
+            char hc = input[hEnd];
+            if (hc == '.')
+                hostHasDot = true;
+            else if (char.IsAsciiLetter(hc))
+                hasLetterInHost = true;
+
+            hEnd++;
+        }
+
+        while (hEnd > hStart && input[hEnd - 1] is '.' or '-')
+            hEnd--;
+
+        int hLen = hEnd - hStart;
+        if (hLen is < 2 or > 128 || !hasLetterInHost || input[hStart] is '.' or '-')
+            return false;
+
+        // 3. Проверяем суффикс shell-промпта или SSH/SCP после hostname:
+        // '#', '$', '~', ':<путь_или_пробел_или_конец>' (НЕ ':port' с цифрой!), либо ' ~]$' / ' /dir]#'
+        if (hEnd >= totalLen)
+            return false;
+
+        char suffix = input[hEnd];
+        bool validPromptSuffix = false;
+
+        if (suffix is '#' or '$' or '~')
+        {
+            validPromptSuffix = true;
+        }
+        else if (suffix == ':')
+        {
+            if (hEnd + 1 >= totalLen)
+            {
+                validPromptSuffix = true;
+            }
+            else
+            {
+                char afterColon = input[hEnd + 1];
+                // В промпте/SCP после ':' идёт '/', '~', '#', '$', пробел или перевод строки (а в URI host:5432 идёт цифра порта!)
+                if (afterColon is '/' or '~' or '#' or '$' or ' ' or '\t' or '\r' or '\n')
+                    validPromptSuffix = true;
+            }
+        }
+        else if (suffix is ' ' or '\t')
+        {
+            // Формат промпта "[root@front01 ~]$" или "[user@host /etc]#"
+            int p = hEnd + 1;
+            while (p < totalLen && input[p] is ' ' or '\t')
+                p++;
+
+            if (p < totalLen && input[p] is '~' or '/')
+            {
+                while (p < totalLen && input[p] is not (']' or '\r' or '\n'))
+                    p++;
+
+                if (p + 1 < totalLen && input[p] == ']' && input[p + 1] is '#' or '$')
+                    validPromptSuffix = true;
+            }
+        }
+
+        if (!validPromptSuffix)
+            return false;
+
+        userStart = uStart;
+        userLen = uLen;
+        hostStart = hStart;
+        hostLen = hLen;
+        return true;
+    }
+
+    private static bool IsShellUserChar(char c) =>
+        char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.';
+
+    private static bool IsShellHostChar(char c) =>
+        char.IsAsciiLetterOrDigit(c) || c is '-' or '.';
 
     private static bool IsDomainTokenChar(char c) =>
         char.IsAsciiLetterOrDigit(c) || c is '.' or '-';
@@ -242,8 +583,6 @@ public sealed class DomainDetector : ISecretDetector
 
     private static bool IsDomainBoundaryViolated(ReadOnlySpan<char> input, int start, int end)
     {
-        // Символ '@' слева разрешён (например, хост после URI-кредов "user:pass@db01.prod.internal";
-        // для Email более длинный матч "user@domain" автоматически побеждает в OverlapResolver)
         if (start > 0)
         {
             char prev = input[start - 1];

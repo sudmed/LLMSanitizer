@@ -13,6 +13,8 @@ public enum SecretCategory
     SecretUrl,
     Password,
     Domain,
+    Host,
+    User,
     Email,
     Phone,
     BankCard,
@@ -48,6 +50,8 @@ public static class SecretCategoryExtensions
         SecretCategory.SecretUrl => "SECRET_URL",
         SecretCategory.Password => "PASSWORD",
         SecretCategory.Domain => "DOMAIN",
+        SecretCategory.Host => "HOST",
+        SecretCategory.User => "USER",
         SecretCategory.Email => "EMAIL",
         SecretCategory.Phone => "PHONE",
         SecretCategory.BankCard => "CARD",
@@ -71,6 +75,8 @@ public static class SecretCategoryExtensions
         SecretCategory.SecretUrl => "Секретный URL",
         SecretCategory.Password => "Пароль/Креды",
         SecretCategory.Domain => "Домен",
+        SecretCategory.Host => "Хост",
+        SecretCategory.User => "Пользователь",
         SecretCategory.Email => "Email",
         SecretCategory.Phone => "Телефон",
         SecretCategory.BankCard => "Банк. карта",
@@ -97,10 +103,9 @@ public static class SecretCategoryExtensions
 
     /// <summary>
     /// Определяет, должно ли сопоставление значений в данной категории игнорировать регистр символов.
-    /// По ТЗ п. 4.1: с учётом регистра для секретов/токенов и без учёта регистра для доменов/IPv6/MAC.
     /// </summary>
     public static bool IsCaseInsensitive(this SecretCategory category) =>
-        category is SecretCategory.Domain or SecretCategory.IpV6 or SecretCategory.Mac;
+        category is SecretCategory.Domain or SecretCategory.Host or SecretCategory.IpV6 or SecretCategory.Mac;
 
     /// <summary>
     /// Возвращает нормализованный ключ для детерминированного сопоставления в SessionVault.

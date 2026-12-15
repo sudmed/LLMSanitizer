@@ -28,6 +28,8 @@ public static class FakeValueGenerator
             SecretCategory.IpV6 => GenerateIpv6(index),
             SecretCategory.Mac => GenerateMac(index),
             SecretCategory.Domain => $"host{index}.example.invalid",
+            SecretCategory.Host => $"host{index}",
+            SecretCategory.User => $"user{index}",
             SecretCategory.SecretUrl => $"https://sanitized{index}.example.invalid/redacted",
             SecretCategory.Email => $"user{index}@example.invalid",
             SecretCategory.Token => $"REDACTED_TOKEN_{index}",

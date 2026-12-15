@@ -49,6 +49,7 @@ public sealed class SanitizationPipeline
         IReadOnlyList<ISecretDetector> detectors = _lazyDetectors.Value;
         var dummyOptions = new SanitizeOptions { EnableEntropy = true };
         var dummyAllowlist = new Allowlist(dummyOptions.AllowlistItems);
+        var dummyVault = new SessionVault();
         const string sample = "init ip=192.168.1.1 host=srv.lan key=sk-1234567890abcdefghijklmno";
 
         var ctx = new DetectionContext
@@ -56,6 +57,7 @@ public sealed class SanitizationPipeline
             Input = sample,
             Options = dummyOptions,
             Allowlist = dummyAllowlist,
+            Vault = dummyVault,
             SafeAllowlistedUrlSpans = [],
             CancellationToken = CancellationToken.None
         };
@@ -106,6 +108,7 @@ public sealed class SanitizationPipeline
             Input = input,
             Options = options,
             Allowlist = allowlist,
+            Vault = _vault,
             SafeAllowlistedUrlSpans = safeUrlSpans,
             CancellationToken = cancellationToken
         };

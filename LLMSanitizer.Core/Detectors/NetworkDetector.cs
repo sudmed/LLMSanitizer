@@ -7,7 +7,7 @@ namespace LLMSanitizer.Core.Detectors;
 
 /// <summary>
 /// Слой 2 (Категория «IP и Сеть»):
-/// - IPv4 (локальные/публичные, строгие октеты 0..255, анти-шум от версий ПО, сохранение CIDR /8../32).
+/// - IPv4 (локальные/публичные, строгие октеты 0..255, анти-шум от версий ПО с обязательной границей слова, сохранение CIDR /8../32).
 /// - IPv6 (полные и сокращённые с ::, IPAddress.TryParse, строгая защита от таймстемпов 14:32:10 и MAC).
 /// - MAC-адреса (XX:XX:XX:XX:XX:XX и XX-XX-XX-XX-XX-XX).
 /// Использует RegexOptions.NonBacktracking DFA для максимальной скорости и защиты от ReDoS.
@@ -22,9 +22,10 @@ public sealed class NetworkDetector : ISecretDetector
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
-    // Контекст версий ПО перед A.B.C.D ("version 1.2.3.4", "ver. 1.2.3.4", "release=1.2.3.4")
+    // Строгая граница слова перед ключевыми словами версий ПО ("version 1.2.3.4", "ver. 1.2.3.4", "v. 1.2.3.4"),
+    // чтобы не срабатывать ложно на окончание "ver" в словах "nameserver ", "server ", "resolver ", "driver "!
     private static readonly Regex VersionKeywordPrefixRegex = new(
-        @"(?:version|ver\.?|release|build|rev\.?|sdk|api[_-]?version)[\s:=""']+$",
+        @"(?<![A-Za-z0-9_\-])(?:version|ver\.?|v\.|release|build|rev\.?|sdk|api[_-]?version)[\s:=""']+$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         RegexTimeout);
 
@@ -90,7 +91,7 @@ public sealed class NetworkDetector : ISecretDetector
                 int len = m.Length;
                 int end = start + len;
 
-                // Проверка строгих границ (вместо lookaround в Regex): не часть более длинного числа/слова/версии v1.2.3.4 / 1.2.3.4.5
+                // Проверка строгих границ: не часть более длинного числа/слова/версии v1.2.3.4 или 1.2.3.4.5
                 if (start > 0 && IsIpv4AdjacentDisallowed(input[start - 1]))
                     continue;
 
@@ -155,9 +156,19 @@ public sealed class NetworkDetector : ISecretDetector
                 return true;
         }
 
-        int lookbackStart = Math.Max(0, start - 28);
+        // Проверяем только текущую строку слева от IP (не пересекая перевод строки \r или \n)
+        int lookbackStart = Math.Max(0, start - 32);
+        for (int i = start - 1; i >= lookbackStart; i--)
+        {
+            if (input[i] is '\r' or '\n')
+            {
+                lookbackStart = i + 1;
+                break;
+            }
+        }
+
         int lookbackLen = start - lookbackStart;
-        if (lookbackLen >= 4)
+        if (lookbackLen >= 3)
         {
             string prefixSlice = input.Substring(lookbackStart, lookbackLen);
             if (VersionKeywordPrefixRegex.IsMatch(prefixSlice))
@@ -209,7 +220,6 @@ public sealed class NetworkDetector : ISecretDetector
     {
         string input = context.Input;
 
-        // 1. Сокращённые IPv6 с "::" проверяем только если в тексте вообще есть подстрока "::"
         if (input.Contains("::", StringComparison.Ordinal))
         {
             try
@@ -224,7 +234,6 @@ public sealed class NetworkDetector : ISecretDetector
             }
         }
 
-        // 2. Полные IPv6 из 8 хекстетов
         try
         {
             foreach (Match m in FullIpv6Regex.Matches(input))
@@ -277,7 +286,6 @@ public sealed class NetworkDetector : ISecretDetector
         if (colonCount < 2)
             return false;
 
-        // Исключаем EUI-64 MAC / байтовые hex-дампы вида "00:11:22:33:44:55:66:77"
         if (!candidate.Contains("::", StringComparison.Ordinal) && colonCount == 7)
         {
             string[] parts = candidate.Split(':');
