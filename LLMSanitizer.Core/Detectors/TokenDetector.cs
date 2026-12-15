@@ -8,6 +8,7 @@ namespace LLMSanitizer.Core.Detectors;
 /// Слой 2 (Категория «Токены, ключи и сертификаты»):
 /// - Многострочные PEM-блоки приватных ключей.
 /// - JWT, AWS, GitHub, GitLab, OpenAI/Anthropic, Slack, Stripe, Telegram Bot Token, Google, HuggingFace.
+/// - Hex-отпечатки сертификатов (12 и более hex-байт через пробел или двоеточие).
 /// - URL с подозрительными/токенными путями (SECRET_URL).
 /// </summary>
 public sealed class TokenDetector : ISecretDetector
@@ -42,6 +43,12 @@ public sealed class TokenDetector : ISecretDetector
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
+    // Hex-отпечатки сертификатов (MD5/SHA-1/SHA-256/серийные номера ЭЦП): 12+ hex-байт через одиночный пробел или двоеточие
+    private static readonly Regex CertificateHexThumbprintRegex = new(
+        @"(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{2}(?: [0-9A-Fa-f]{2}){11,63}|[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){11,63})(?![0-9A-Fa-f:])",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant,
+        RegexTimeout);
+
     public void Detect(DetectionContext context, List<SecretMatch> results)
     {
         if (!context.Options.EnableTokens)
@@ -64,6 +71,12 @@ public sealed class TokenDetector : ISecretDetector
         {
             context.CancellationToken.ThrowIfCancellationRequested();
             DetectTelegramTokens(context, results);
+        }
+
+        if (input.Length >= 35 && (input.Contains(' ') || input.Contains(':')))
+        {
+            context.CancellationToken.ThrowIfCancellationRequested();
+            DetectCertificateThumbprints(context, results);
         }
 
         if (input.Contains("://", StringComparison.Ordinal))
@@ -131,6 +144,36 @@ public sealed class TokenDetector : ISecretDetector
                     continue;
 
                 results.Add(new SecretMatch(start, m.Length, token, SecretCategory.Token, MatchPriority.SpecificToken));
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+        }
+    }
+
+    private static void DetectCertificateThumbprints(DetectionContext context, List<SecretMatch> results)
+    {
+        string input = context.Input;
+
+        try
+        {
+            foreach (Match m in CertificateHexThumbprintRegex.Matches(input))
+            {
+                int start = m.Index;
+                int end = start + m.Length;
+
+                // Не вырезаем часть внутри более длинного слова
+                if (start > 0 && char.IsAsciiLetterOrDigit(input[start - 1]))
+                    continue;
+
+                if (end < input.Length && char.IsAsciiLetterOrDigit(input[end]))
+                    continue;
+
+                string thumbprint = m.Value;
+                if (context.ShouldSkipValue(thumbprint))
+                    continue;
+
+                results.Add(new SecretMatch(start, m.Length, thumbprint, SecretCategory.Token, MatchPriority.SpecificToken));
             }
         }
         catch (RegexMatchTimeoutException)

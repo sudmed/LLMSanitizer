@@ -26,13 +26,6 @@ public sealed class AppConfig
     public bool StartMinimizedToTray { get; set; } = false;
     public bool AutoStartWithWindows { get; set; } = false;
 
-    // Глобальный хоткей (по умолчанию Ctrl+Alt+S)
-    public bool HotkeyCtrl { get; set; } = true;
-    public bool HotkeyAlt { get; set; } = true;
-    public bool HotkeyShift { get; set; } = false;
-    public bool HotkeyWin { get; set; } = false;
-    public string HotkeyKey { get; set; } = "S";
-
     // Параметры конвейера санитизации
     public ReplacementStyle ReplacementStyle { get; set; } = ReplacementStyle.Placeholders;
     public bool EnableNetwork { get; set; } = true;
@@ -44,7 +37,7 @@ public sealed class AppConfig
     public bool EnableCustomRules { get; set; } = true;
 
     // Продвинутые опции
-    public bool MaskAllExternalDomains { get; set; } = false;
+    public bool MaskAllExternalDomains { get; set; } = true;
     public bool EnablePiiEmails { get; set; } = true;
     public bool EnablePiiPhones { get; set; } = true;
     public bool EnablePiiBankCards { get; set; } = true;
@@ -52,8 +45,9 @@ public sealed class AppConfig
     public double HexEntropyThreshold { get; set; } = 3.3;
     public double Base64EntropyThreshold { get; set; } = 4.2;
 
-    // Пользовательские списки
+    // Пользовательские списки (Белый список, Чёрный список, ключи, домены, регулярки)
     public List<string> AllowlistItems { get; set; } = Allowlist.GetDefaultItems();
+    public List<string> Blacklist { get; set; } = new();
     public List<string> SensitiveKeys { get; set; } = [.. SanitizeOptions.DefaultSensitiveKeys];
     public List<string> CustomDomains { get; set; } = [];
     public List<CustomRule> CustomRules { get; set; } = [];
@@ -93,6 +87,7 @@ public sealed class SessionFilterState
         HexEntropyThreshold = cfg.HexEntropyThreshold,
         Base64EntropyThreshold = cfg.Base64EntropyThreshold,
         AllowlistItems = [.. cfg.AllowlistItems],
+        Blacklist = [.. cfg.Blacklist],
         SensitiveKeys = [.. cfg.SensitiveKeys],
         InternalDomainZones = [.. SanitizeOptions.DefaultInternalDomainZones],
         CustomDomains = [.. cfg.CustomDomains],

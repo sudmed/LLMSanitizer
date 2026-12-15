@@ -24,11 +24,12 @@ public sealed class PipelineAndLayersTests
         SanitizeResult result = pipeline.Sanitize(input, new SanitizeOptions());
         string output = result.SanitizedText;
 
-        Assert.Contains("?api_key=<TOKEN_1>&limit=50", output);
+        // По политике «Белый список прежде всего» api.service.org становится <DOMAIN_1>, а db01.prod.internal — <DOMAIN_2>
+        Assert.Contains("https://<DOMAIN_1>/v1/items?api_key=<TOKEN_1>&limit=50", output);
         Assert.Contains("Authorization: Bearer <TOKEN_2>", output);
         Assert.Contains("session_id=<TOKEN_3>", output);
         Assert.Contains("Path=/; HttpOnly", output);
-        Assert.Contains("postgres://<PASSWORD_1>@<DOMAIN_1>:5432/appdb", output);
+        Assert.Contains("postgres://<PASSWORD_1>@<DOMAIN_2>:5432/appdb", output);
     }
 
     [Fact]
@@ -41,7 +42,6 @@ public sealed class PipelineAndLayersTests
             key1="SecretTokenAAA" key2="secrettokenaaa"
             """;
 
-        // key1/key2 проверим через чувствительные имена ключей token1 / token2
         string adjusted = input.Replace("key1=", "token_a=").Replace("key2=", "token_b=");
 
         var pipeline = new SanitizationPipeline();
@@ -72,8 +72,6 @@ public sealed class PipelineAndLayersTests
 
         SanitizeResult result = pipeline.Sanitize(input, options);
 
-        // Первое вхождение целиком перекрыто ручным правилом (ManualRule > CustomRegex > Network),
-        // а второе вхождение поймано кастомным Regex-правилом (<NODE_1>)
         Assert.Equal("Connect to <CUSTOM_1> and <NODE_1> again", result.SanitizedText);
     }
 
@@ -88,7 +86,6 @@ public sealed class PipelineAndLayersTests
         Assert.Equal("ip1=<IP_LOCAL_1> ip2=<IP_LOCAL_2>", first.SanitizedText);
         Assert.Equal(2, first.VaultEntries.Count);
 
-        // Снимаем галочку с первого IP
         string disabledKey = first.VaultEntries[0].VaultKey;
         options.DisabledVaultKeys.Add(disabledKey);
 

@@ -9,41 +9,36 @@ namespace LLMSanitizer.Core.Detectors;
 /// Слой 2 (Категория «IP и Сеть»):
 /// - IPv4 (локальные/публичные, строгие октеты 0..255, анти-шум от версий ПО с обязательной границей слова, сохранение CIDR /8../32).
 /// - IPv6 (полные и сокращённые с ::, IPAddress.TryParse, строгая защита от таймстемпов 14:32:10 и MAC).
-/// - MAC-адреса (XX:XX:XX:XX:XX:XX и XX-XX-XX-XX-XX-XX).
+/// - MAC-адреса стандартные (XX:XX:XX:XX:XX:XX, XX-XX-XX-XX-XX-XX) и формата Cisco (00ab.cdef.1122).
 /// Использует RegexOptions.NonBacktracking DFA для максимальной скорости и защиты от ReDoS.
 /// </summary>
 public sealed class NetworkDetector : ISecretDetector
 {
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
 
-    // NonBacktracking DFA для IPv4 без ведущих нулей (0..255); границы проверяются за O(1) в C#
     private static readonly Regex Ipv4Regex = new(
         @"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])\.(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]|[0-9])",
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
-    // Строгая граница слова перед ключевыми словами версий ПО ("version 1.2.3.4", "ver. 1.2.3.4", "v. 1.2.3.4"),
-    // чтобы не срабатывать ложно на окончание "ver" в словах "nameserver ", "server ", "resolver ", "driver "!
     private static readonly Regex VersionKeywordPrefixRegex = new(
         @"(?<![A-Za-z0-9_\-])(?:version|ver\.?|v\.|release|build|rev\.?|sdk|api[_-]?version)[\s:=""']+$",
         RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         RegexTimeout);
 
-    // Полный IPv6 (ровно 8 хекстетов через 7 двоеточий) — NonBacktracking DFA мгновенно отсекает таймстемпы 14:32:10
     private static readonly Regex FullIpv6Regex = new(
         @"(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}",
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
-    // Сокращённый IPv6 (обязательно содержит литерал "::")
     private static readonly Regex CompressedIpv6Regex = new(
         @"[0-9A-Fa-f:]*::[0-9A-Fa-f:.]*",
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
-    // MAC-адреса с единообразным разделителем ':' или '-'
+    // MAC-адреса: IEEE (':' / '-') и формат Cisco (00ab.cdef.1122)
     private static readonly Regex MacRegex = new(
-        @"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}",
+        @"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}|(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}\.[0-9A-Fa-f]{4}",
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
@@ -72,7 +67,7 @@ public sealed class NetworkDetector : ISecretDetector
             DetectIpv6(context, results);
         }
 
-        if (hasColon || hasDash)
+        if (hasColon || hasDash || hasDot)
         {
             context.CancellationToken.ThrowIfCancellationRequested();
             DetectMac(context, results);
@@ -91,7 +86,6 @@ public sealed class NetworkDetector : ISecretDetector
                 int len = m.Length;
                 int end = start + len;
 
-                // Проверка строгих границ: не часть более длинного числа/слова/версии v1.2.3.4 или 1.2.3.4.5
                 if (start > 0 && IsIpv4AdjacentDisallowed(input[start - 1]))
                     continue;
 
@@ -156,7 +150,6 @@ public sealed class NetworkDetector : ISecretDetector
                 return true;
         }
 
-        // Проверяем только текущую строку слева от IP (не пересекая перевод строки \r или \n)
         int lookbackStart = Math.Max(0, start - 32);
         for (int i = start - 1; i >= lookbackStart; i--)
         {
@@ -335,11 +328,13 @@ public sealed class NetworkDetector : ISecretDetector
     }
 
     private static bool IsMacAdjacentDisallowed(char c) =>
-        char.IsAsciiHexDigit(c) || c is ':' or '-';
+        char.IsAsciiLetterOrDigit(c) || c is ':' or '-' or '.' or '_';
 
     private static bool IsBroadcastOrZeroMac(string mac) =>
         mac.Equals("00:00:00:00:00:00", StringComparison.OrdinalIgnoreCase) ||
         mac.Equals("00-00-00-00-00-00", StringComparison.OrdinalIgnoreCase) ||
+        mac.Equals("0000.0000.0000", StringComparison.OrdinalIgnoreCase) ||
         mac.Equals("ff:ff:ff:ff:ff:ff", StringComparison.OrdinalIgnoreCase) ||
-        mac.Equals("ff-ff-ff-ff-ff-ff", StringComparison.OrdinalIgnoreCase);
+        mac.Equals("ff-ff-ff-ff-ff-ff", StringComparison.OrdinalIgnoreCase) ||
+        mac.Equals("ffff.ffff.ffff", StringComparison.OrdinalIgnoreCase);
 }

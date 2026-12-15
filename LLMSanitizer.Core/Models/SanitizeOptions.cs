@@ -13,6 +13,9 @@ public sealed class SanitizeOptions
         "passwd",
         "pwd",
         "passphrase",
+        "pre_shared_key",
+        "wpa_pre_shared_key",
+        "wpa2_pre_shared_key",
         "secret",
         "token",
         "api_key",
@@ -27,8 +30,23 @@ public sealed class SanitizeOptions
         "dsn",
         "connection_string",
         "cookie",
+        "set_cookie",
+        "session_cookie",
         "session_id",
-        "bot_token"
+        "bot_token",
+        "thumbprint",
+        "fingerprint",
+        "serial_number",
+        "software_id",
+        "парол",
+        "токен",
+        "секрет",
+        "пин-код",
+        "pin-код",
+        "код доступа",
+        "код активации",
+        "сертификат",
+        "отпечаток"
     ];
 
     public static readonly IReadOnlyList<string> DefaultInternalDomainZones =
@@ -40,7 +58,9 @@ public sealed class SanitizeOptions
         "home",
         "localdomain",
         "arpa",
-        "intranet"
+        "intranet",
+        "private",
+        "test"
     ];
 
     public ReplacementStyle ReplacementStyle { get; set; } = ReplacementStyle.Placeholders;
@@ -54,8 +74,8 @@ public sealed class SanitizeOptions
     public bool EnableEntropy { get; set; } = false;
     public bool EnableCustomRules { get; set; } = true;
 
-    // Опциональные подфлаги Доменов и PII
-    public bool MaskAllExternalDomains { get; set; } = false;
+    // Политика доменов «Белый список прежде всего»: по умолчанию маскируем все валидные внешние домены (кроме Allowlist)
+    public bool MaskAllExternalDomains { get; set; } = true;
     public bool EnablePiiEmails { get; set; } = true;
     public bool EnablePiiPhones { get; set; } = true;
     public bool EnablePiiBankCards { get; set; } = true;
@@ -67,18 +87,24 @@ public sealed class SanitizeOptions
 
     // Списки конфигурации
     public List<string> AllowlistItems { get; set; } = Allowlist.GetDefaultItems();
+
+    /// <summary>
+    /// Постоянный пользовательский Чёрный список произвольных строк (всегда скрывать, наивысший приоритет).
+    /// </summary>
+    public List<string> Blacklist { get; set; } = [];
+
     public List<string> SensitiveKeys { get; set; } = [.. DefaultSensitiveKeys];
     public List<string> InternalDomainZones { get; set; } = [.. DefaultInternalDomainZones];
     public List<string> CustomDomains { get; set; } = [];
     public List<CustomRule> CustomRules { get; set; } = [];
 
     /// <summary>
-    /// Ручные маскировки текущей сессии («Замаскировать везде (Ctrl+M)»).
+    /// Ручные маскировки текущей сессии («Скрыть везде (эта сессия)»).
     /// </summary>
     public List<string> ManualSecrets { get; set; } = [];
 
     /// <summary>
-    /// Значения, полностью исключённые из поиска в текущей сессии («Исключить (не скрывать)»).
+    /// Значения, полностью исключённые из поиска в текущей сессии («Исключить (эта сессия)»).
     /// </summary>
     public HashSet<string> SessionExcludedValues { get; set; } = new(StringComparer.Ordinal);
 
@@ -106,6 +132,7 @@ public sealed class SanitizeOptions
         HexEntropyThreshold = HexEntropyThreshold,
         Base64EntropyThreshold = Base64EntropyThreshold,
         AllowlistItems = [.. AllowlistItems],
+        Blacklist = [.. Blacklist],
         SensitiveKeys = [.. SensitiveKeys],
         InternalDomainZones = [.. InternalDomainZones],
         CustomDomains = [.. CustomDomains],

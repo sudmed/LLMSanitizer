@@ -7,10 +7,10 @@ namespace LLMSanitizer.Core.Detectors;
 /// <summary>
 /// Слой 2 (Категория «Email, телефоны и PII»):
 /// - Имена пользователей из путей домашних каталогов (/home/&lt;user&gt;, /Users/&lt;user&gt;, C:\Users\&lt;user&gt;)
-///   и shell-промптов (user@hostname[:#$~]) с распространением \b&lt;user&gt;\b на документ сессии.
-/// - Email-адреса (быстрый SIMD-поиск по символу '@').
+///   и shell-промптов (user@hostname[:#$~]) с фильтрацией системных/сервисных имён (deploy, ci, gitlab и др.).
+/// - Email-адреса (с защитой от URI вида scheme://userinfo@host).
 /// - Телефоны (международные +... и РФ-форматы +7, 8 (9XX)...).
-/// - Банковские карты (13–19 цифр, обязательная проверка по алгоритму Луна).
+/// - Банковские карты (15–19 цифр, проверка BIN + алгоритма Луна).
 /// - РФ-документы (опционально, по умолчанию выкл.): ИНН (10/12 цифр по ФНС) и СНИЛС (по ПФР).
 /// </summary>
 public sealed class PiiDetector : ISecretDetector
@@ -18,43 +18,16 @@ public sealed class PiiDetector : ISecretDetector
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
 
     // Linux / macOS домашние пути: /home/<username> и /Users/<username>
-    // Запрет [A-Za-z0-9._\-] перед '/' исключает веб-URL вида "https://example.com/home/page"
     private static readonly Regex UnixHomeDirUserRegex = new(
         @"(?<![A-Za-z0-9._\-])/(?:home|Users)/([A-Za-z0-9._\-]{1,64})(?=[/\\:\s""'#$;,)\]}]|$)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         RegexTimeout);
 
-    // Windows домашние пути: C:\Users\<username>, C:\\Users\\<username> (JSON) и C:/Users/<username>
+    // Windows домашние пути: C:\Users\<username>, C:\\Users\\<username> и C:/Users/<username>
     private static readonly Regex WindowsHomeDirUserRegex = new(
         @"(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|/)[Uu]sers(?:\\\\|\\|/)(Default User|All Users|[A-Za-z0-9._\-]{1,64})(?=[/\\:\s""'#$;,)\]}]|$)",
         RegexOptions.Compiled | RegexOptions.CultureInvariant,
         RegexTimeout);
-
-    private static readonly HashSet<string> SystemHomeDirNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "root",
-        "Public",
-        "Default",
-        "All Users",
-        "Default User",
-        "Guest",
-        "nobody",
-        "www-data"
-    };
-
-    private static readonly HashSet<string> SystemShellAccounts = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "root",
-        "admin",
-        "www-data",
-        "nginx",
-        "postgres",
-        "nobody",
-        "ubuntu",
-        "debian",
-        "ec2-user",
-        "guest"
-    };
 
     private static readonly Regex PhoneRegex = new(
         @"\+[1-9][0-9]{0,2}[ \-]?(\([0-9]{2,4}\)|[0-9]{2,4})([ \-]?[0-9]{2,4}){2,3}|" +
@@ -64,8 +37,9 @@ public sealed class PiiDetector : ISecretDetector
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
+    // Банковские карты (начинаются только с реальных MII 2..6, длина 15..19 цифр)
     private static readonly Regex BankCardCandidateRegex = new(
-        @"[0-9]{13,19}|(?:[0-9]{4} ){3}[0-9]{1,7}|(?:[0-9]{4}-){3}[0-9]{1,7}|[0-9]{4} [0-9]{6} [0-9]{5}|[0-9]{4}-[0-9]{6}-[0-9]{5}",
+        @"[2-6][0-9]{14,18}|[2-6][0-9]{3}(?: [0-9]{4}){3}|[2-6][0-9]{3}(?:-[0-9]{4}){3}|3[47][0-9]{2} [0-9]{6} [0-9]{5}|3[47][0-9]{2}-[0-9]{6}-[0-9]{5}",
         RegexOptions.Compiled | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant,
         RegexTimeout);
 
@@ -178,7 +152,7 @@ public sealed class PiiDetector : ISecretDetector
                 }
 
                 string shellUser = input.Substring(userStart, userLen);
-                if (SystemShellAccounts.Contains(shellUser) || SystemHomeDirNames.Contains(shellUser))
+                if (SystemAccountsHelper.IsSystemOrServiceAccount(shellUser))
                     continue;
 
                 if (context.ShouldSkipValue(shellUser))
@@ -193,7 +167,7 @@ public sealed class PiiDetector : ISecretDetector
             }
         }
 
-        // 4. Распространяем обнаруженные в путях/промптах имена пользователей (длиной >= 3) как точное слово \b<user>\b
+        // 4. Распространяем обнаруженные в путях/промптах имена реальных пользователей (длиной >= 3) как точное слово \b<user>\b
         PropagateDiscoveredUsernames(context, results);
     }
 
@@ -210,7 +184,7 @@ public sealed class PiiDetector : ISecretDetector
         if (username is "." or "..")
             return;
 
-        if (SystemHomeDirNames.Contains(username))
+        if (SystemAccountsHelper.IsSystemOrServiceAccount(username))
             return;
 
         if (context.ShouldSkipValue(username) || context.IsInsideSafeAllowlistedUrl(start, start + length))
@@ -234,8 +208,12 @@ public sealed class PiiDetector : ISecretDetector
 
         foreach (string username in usernames)
         {
-            if (username.Length < 3 || context.ShouldSkipValue(username))
+            if (username.Length < 3 ||
+                SystemAccountsHelper.IsSystemOrServiceAccount(username) ||
+                context.ShouldSkipValue(username))
+            {
                 continue;
+            }
 
             int searchFrom = 0;
             while (searchFrom <= input.Length - username.Length)
@@ -247,7 +225,6 @@ public sealed class PiiDetector : ISecretDetector
                 int end = idx + username.Length;
                 searchFrom = idx + 1;
 
-                // Строгая граница слова \b<username>\b
                 if (idx > 0 && IsWordChar(input[idx - 1]))
                     continue;
 
@@ -282,8 +259,6 @@ public sealed class PiiDetector : ISecretDetector
             int atIdx = pos + relAt;
             pos = atIdx + 1;
 
-            // Если конструкция user@fqdn:/path является shell-промптом или SCP-путём,
-            // не склеиваем системного пользователя (например root@srv.corp.local:/home/...) в Email!
             if (DomainDetector.TryParseShellUserAndHostAt(input, atIdx, out _, out _, out _, out _, out _))
                 continue;
 
@@ -294,8 +269,8 @@ public sealed class PiiDetector : ISecretDetector
             if (localStart == atIdx)
                 continue;
 
-            // Если непосредственно перед local-part стоит ':' ("scheme://user:password@host"), это URI credentials, а не Email
-            if (localStart > 0 && fullSpan[localStart - 1] == ':')
+            // Запрет совпадения Email, если прямо перед адресом стоит ':' ("user:pass@host") ИЛИ '://' / '/' ("vless://uuid@host")
+            if (localStart > 0 && fullSpan[localStart - 1] is ':' or '/')
                 continue;
 
             while (localStart < atIdx && fullSpan[localStart] == '.')

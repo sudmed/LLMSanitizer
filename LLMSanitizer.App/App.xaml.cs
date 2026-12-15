@@ -8,7 +8,7 @@ using LLMSanitizer.Core.Models;
 namespace LLMSanitizer.App;
 
 /// <summary>
-/// Точка входа WPF-приложения, оркестратор тем, трея, глобального хоткея и Single-Instance.
+/// Точка входа WPF-приложения, оркестратор тем, системного трея и Single-Instance.
 /// </summary>
 public partial class App : Application
 {
@@ -20,12 +20,10 @@ public partial class App : Application
     public AppConfig Config { get; private set; } = null!;
     public SanitizationPipeline Pipeline { get; private set; } = null!;
     public SessionFilterState SessionState { get; private set; } = null!;
-    public GlobalHotkeyService HotkeyService { get; private set; } = null!;
     public TrayService TrayService { get; private set; } = null!;
     public bool IsExiting { get; private set; }
 
     public event Action<bool>? ThemeChanged;
-    public event Action? GlobalHotkeyTriggered;
     public event Action<SanitizeResult>? TrayClipboardSanitized;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -48,18 +46,15 @@ public partial class App : Application
         // SanitizationPipeline создаётся мгновенно (детекторы инициализируются лениво/в фоне)
         Pipeline = new SanitizationPipeline();
         SessionState = new SessionFilterState();
-        HotkeyService = new GlobalHotkeyService();
 
         var mainWindow = new MainWindow();
         MainWindow = mainWindow;
 
-        // Показываем главное окно немедленно для минимального времени холодного старта
         if (!Config.StartMinimizedToTray)
         {
             mainWindow.Show();
         }
 
-        // Инициализация трея и привязка глобального хоткея
         TrayService = new TrayService();
         mainWindow.Icon = TrayService.WindowIconSource;
 
@@ -68,11 +63,6 @@ public partial class App : Application
         TrayService.QuickSanitizeRequested += () => _ = Dispatcher.InvokeAsync(QuickSanitizeClipboard);
         TrayService.QuickRestoreRequested += () => _ = Dispatcher.InvokeAsync(QuickRestoreClipboard);
         TrayService.ExitRequested += () => _ = Dispatcher.InvokeAsync(RequestExit, DispatcherPriority.Normal);
-        HotkeyService.HotkeyPressed += () => _ = Dispatcher.InvokeAsync(OnGlobalHotkeyPressed);
-
-        HotkeyService.AttachWindow(mainWindow);
-        HotkeyService.TryRegisterFromConfig(Config);
-        mainWindow.RefreshHotkeyStatusText();
     }
 
     public void ApplyTheme(bool isDark)
@@ -107,23 +97,6 @@ public partial class App : Application
 
         MainWindow.Activate();
         MainWindow.Focus();
-    }
-
-    private void OnGlobalHotkeyPressed()
-    {
-        if (IsExiting)
-            return;
-
-        ShowMainWindow();
-        if (MainWindow is not null)
-        {
-            bool configuredTopmost = Config.Topmost;
-            MainWindow.Topmost = true;
-            MainWindow.Activate();
-            MainWindow.Topmost = configuredTopmost;
-        }
-
-        GlobalHotkeyTriggered?.Invoke();
     }
 
     public void QuickSanitizeClipboard()
@@ -214,14 +187,6 @@ public partial class App : Application
 
     private void CleanupServices()
     {
-        try
-        {
-            HotkeyService?.Dispose();
-        }
-        catch
-        {
-        }
-
         try
         {
             TrayService?.Dispose();

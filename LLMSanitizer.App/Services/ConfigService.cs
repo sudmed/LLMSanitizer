@@ -66,11 +66,10 @@ public sealed class ConfigService
             }
         }
 
-        var defaults = new AppConfig
+        return new AppConfig
         {
             AutoStartWithWindows = IsWindowsAutoStartEnabled()
         };
-        return defaults;
     }
 
     public void Save(AppConfig config)
@@ -161,10 +160,8 @@ public sealed class ConfigService
         cfg.HexEntropyThreshold = Math.Clamp(cfg.HexEntropyThreshold, 1.5, 4.0);
         cfg.Base64EntropyThreshold = Math.Clamp(cfg.Base64EntropyThreshold, 2.5, 6.0);
 
-        if (string.IsNullOrWhiteSpace(cfg.HotkeyKey))
-            cfg.HotkeyKey = "S";
-
         cfg.AllowlistItems ??= Allowlist.GetDefaultItems();
+        cfg.Blacklist ??= new();
         if (cfg.SensitiveKeys is null || cfg.SensitiveKeys.Count == 0)
             cfg.SensitiveKeys = [.. SanitizeOptions.DefaultSensitiveKeys];
         cfg.CustomDomains ??= [];

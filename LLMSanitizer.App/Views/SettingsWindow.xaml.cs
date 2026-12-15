@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using LLMSanitizer.App.Services;
 using LLMSanitizer.Core.Engine;
@@ -11,12 +10,13 @@ using LLMSanitizer.Core.Models;
 namespace LLMSanitizer.App.Views;
 
 /// <summary>
-/// Окно настроек LLMSanitizer (4 вкладки: Общие, Белый список, Свои правила и домены, Продвинутые).
+/// Окно настроек LLMSanitizer (5 вкладок: Общие, Белый список, Чёрный список, Свои правила и домены, Продвинутые).
 /// </summary>
 public partial class SettingsWindow : Window
 {
     private readonly App _app;
     private readonly ObservableCollection<string> _allowlist = [];
+    private readonly ObservableCollection<string> _blacklist = [];
     private readonly ObservableCollection<string> _customDomains = [];
     private readonly ObservableCollection<CustomRule> _customRules = [];
 
@@ -31,18 +31,10 @@ public partial class SettingsWindow : Window
 
     private void PopulateStaticChoices()
     {
-        var keys = new List<string>();
-        for (char c = 'A'; c <= 'Z'; c++)
-            keys.Add(c.ToString());
-        for (int d = 0; d <= 9; d++)
-            keys.Add($"D{d}");
-        for (int f = 1; f <= 12; f++)
-            keys.Add($"F{f}");
-
-        HkKeyCombo.ItemsSource = keys;
         FontSizeCombo.ItemsSource = new[] { "8", "9", "10", "11", "12", "13", "14", "16", "18", "20" };
 
         AllowlistBox.ItemsSource = _allowlist;
+        BlacklistBox.ItemsSource = _blacklist;
         CustomDomainsList.ItemsSource = _customDomains;
         CustomRulesGrid.ItemsSource = _customRules;
     }
@@ -50,14 +42,6 @@ public partial class SettingsWindow : Window
     private void LoadValuesFromConfig(AppConfig cfg)
     {
         // Вкладка 1: Общие
-        HkCtrlCheck.IsChecked = cfg.HotkeyCtrl;
-        HkAltCheck.IsChecked = cfg.HotkeyAlt;
-        HkShiftCheck.IsChecked = cfg.HotkeyShift;
-        HkWinCheck.IsChecked = cfg.HotkeyWin;
-
-        string keyUpper = string.IsNullOrWhiteSpace(cfg.HotkeyKey) ? "S" : cfg.HotkeyKey.Trim().ToUpperInvariant();
-        HkKeyCombo.SelectedItem = HkKeyCombo.Items.Contains(keyUpper) ? keyUpper : "S";
-
         AutoStartCheck.IsChecked = ConfigService.IsWindowsAutoStartEnabled();
         MinimizeOnCopyCheck.IsChecked = cfg.MinimizeToTrayOnCopy;
         StartMinimizedCheck.IsChecked = cfg.StartMinimizedToTray;
@@ -72,7 +56,12 @@ public partial class SettingsWindow : Window
         foreach (string item in cfg.AllowlistItems)
             _allowlist.Add(item);
 
-        // Вкладка 3: Домены и пользовательские Regex
+        // Вкладка 3: Чёрный список
+        _blacklist.Clear();
+        foreach (string item in cfg.Blacklist)
+            _blacklist.Add(item);
+
+        // Вкладка 4: Домены и пользовательские Regex
         MaskAllExternalDomainsCheck.IsChecked = cfg.MaskAllExternalDomains;
         _customDomains.Clear();
         foreach (string dom in cfg.CustomDomains)
@@ -82,7 +71,7 @@ public partial class SettingsWindow : Window
         foreach (CustomRule rule in cfg.CustomRules)
             _customRules.Add(rule.Clone());
 
-        // Вкладка 4: Продвинутые
+        // Вкладка 5: Продвинутые
         HexThresholdBox.Text = cfg.HexEntropyThreshold.ToString("0.0#", CultureInfo.InvariantCulture);
         Base64ThresholdBox.Text = cfg.Base64EntropyThreshold.ToString("0.0#", CultureInfo.InvariantCulture);
 
@@ -94,38 +83,19 @@ public partial class SettingsWindow : Window
         SensitiveKeysBox.Text = string.Join(Environment.NewLine, cfg.SensitiveKeys);
     }
 
-    // ==================== ВКЛАДКА 1: ОБЩИЕ ====================
-
-    private void ResetHotkeyBtn_Click(object sender, RoutedEventArgs e)
-    {
-        HkCtrlCheck.IsChecked = true;
-        HkAltCheck.IsChecked = true;
-        HkShiftCheck.IsChecked = false;
-        HkWinCheck.IsChecked = false;
-        HkKeyCombo.SelectedItem = "S";
-    }
-
     // ==================== ВКЛАДКА 2: БЕЛЫЙ СПИСОК ====================
 
-    private void AddAllowlistBtn_Click(object sender, RoutedEventArgs e) => AddAllowlistEntryFromInput();
-
-    private void NewAllowlistBox_KeyDown(object sender, KeyEventArgs e)
+    private void AddAllowlistBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            AddAllowlistEntryFromInput();
-        }
-    }
-
-    private void AddAllowlistEntryFromInput()
-    {
-        string val = NewAllowlistBox.Text.Trim();
-        if (string.IsNullOrEmpty(val))
+        string val = NewAllowlistBox.Text;
+        if (string.IsNullOrWhiteSpace(val))
             return;
 
-        if (!_allowlist.Contains(val, StringComparer.OrdinalIgnoreCase))
-            _allowlist.Add(val);
+        string entry = val.Trim();
+        RemoveIgnoreCase(_blacklist, entry);
+
+        if (!_allowlist.Contains(entry, StringComparer.OrdinalIgnoreCase))
+            _allowlist.Add(entry);
 
         NewAllowlistBox.Clear();
         NewAllowlistBox.Focus();
@@ -144,20 +114,38 @@ public partial class SettingsWindow : Window
             _allowlist.Add(def);
     }
 
-    // ==================== ВКЛАДКА 3: ДОМЕНЫ И СВОИ ПРАВИЛА ====================
+    // ==================== ВКЛАДКА 3: ЧЁРНЫЙ СПИСОК ====================
 
-    private void AddCustomDomainBtn_Click(object sender, RoutedEventArgs e) => AddCustomDomainFromInput();
-
-    private void NewDomainBox_KeyDown(object sender, KeyEventArgs e)
+    private void AddBlacklistBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            AddCustomDomainFromInput();
-        }
+        string val = NewBlacklistBox.Text;
+        if (string.IsNullOrWhiteSpace(val))
+            return;
+
+        string entry = val.Trim();
+        RemoveIgnoreCase(_allowlist, entry);
+
+        if (!_blacklist.Contains(entry, StringComparer.OrdinalIgnoreCase))
+            _blacklist.Add(entry);
+
+        NewBlacklistBox.Clear();
+        NewBlacklistBox.Focus();
     }
 
-    private void AddCustomDomainFromInput()
+    private void RemoveBlacklistBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (BlacklistBox.SelectedItem is string selected)
+            _blacklist.Remove(selected);
+    }
+
+    private void ClearBlacklistBtn_Click(object sender, RoutedEventArgs e)
+    {
+        _blacklist.Clear();
+    }
+
+    // ==================== ВКЛАДКА 4: ДОМЕНЫ И СВОИ ПРАВИЛА ====================
+
+    private void AddCustomDomainBtn_Click(object sender, RoutedEventArgs e)
     {
         string dom = NewDomainBox.Text.Trim().TrimStart('.', '*');
         if (string.IsNullOrEmpty(dom))
@@ -263,7 +251,7 @@ public partial class SettingsWindow : Window
         }
     }
 
-    // ==================== ВКЛАДКА 4: ПРОДВИНУТЫЕ ====================
+    // ==================== ВКЛАДКА 5: ПРОДВИНУТЫЕ ====================
 
     private void ResetEntropyThresholdsBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -302,28 +290,7 @@ public partial class SettingsWindow : Window
             return;
         }
 
-        bool hkCtrl = HkCtrlCheck.IsChecked == true;
-        bool hkAlt = HkAltCheck.IsChecked == true;
-        bool hkShift = HkShiftCheck.IsChecked == true;
-        bool hkWin = HkWinCheck.IsChecked == true;
-        if (!hkCtrl && !hkAlt && !hkShift && !hkWin)
-        {
-            MessageBox.Show(
-                this,
-                "Для глобального хоткея выберите хотя бы один модификатор (Ctrl, Alt, Shift или Win).",
-                "Проверка хоткея",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            return;
-        }
-
         AppConfig cfg = _app.Config;
-
-        cfg.HotkeyCtrl = hkCtrl;
-        cfg.HotkeyAlt = hkAlt;
-        cfg.HotkeyShift = hkShift;
-        cfg.HotkeyWin = hkWin;
-        cfg.HotkeyKey = HkKeyCombo.SelectedItem as string ?? "S";
 
         bool wantAutoStart = AutoStartCheck.IsChecked == true;
         ConfigService.SetWindowsAutoStart(wantAutoStart);
@@ -336,6 +303,7 @@ public partial class SettingsWindow : Window
             cfg.EditorFontSize = Math.Clamp(fontPt, 8.0, 26.0);
 
         cfg.AllowlistItems = [.. _allowlist];
+        cfg.Blacklist = [.. _blacklist];
         cfg.MaskAllExternalDomains = MaskAllExternalDomainsCheck.IsChecked == true;
         cfg.CustomDomains = [.. _customDomains];
         cfg.CustomRules = _customRules.Select(static r => r.Clone()).ToList();
@@ -355,7 +323,6 @@ public partial class SettingsWindow : Window
 
         cfg.SensitiveKeys = parsedKeys.Count > 0 ? parsedKeys : [.. SanitizeOptions.DefaultSensitiveKeys];
 
-        _app.HotkeyService.TryRegisterFromConfig(cfg);
         _app.SaveConfig();
 
         DialogResult = true;
@@ -366,6 +333,15 @@ public partial class SettingsWindow : Window
     {
         DialogResult = false;
         Close();
+    }
+
+    private static void RemoveIgnoreCase(ObservableCollection<string> collection, string target)
+    {
+        for (int i = collection.Count - 1; i >= 0; i--)
+        {
+            if (string.Equals(collection[i], target, StringComparison.OrdinalIgnoreCase))
+                collection.RemoveAt(i);
+        }
     }
 
     private static bool TryParseDoubleFlexible(string? raw, out double value)

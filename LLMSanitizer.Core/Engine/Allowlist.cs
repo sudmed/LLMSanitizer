@@ -1,7 +1,8 @@
 namespace LLMSanitizer.Core.Engine;
 
 /// <summary>
-/// Белый список значений и доменов, которые не подлежат маскировке.
+/// Белый список значений, IP-адресов и базовых системных/публичных доменов, которые не подлежат маскировке.
+/// Для доменов проверка выполняется как по точному совпадению, так и по суффиксу поддоменов (например apple.com -> captive.apple.com).
 /// </summary>
 public sealed class Allowlist
 {
@@ -11,19 +12,25 @@ public sealed class Allowlist
         "0.0.0.0",
         "255.255.255.255",
         "::1",
-        "localhost",
         "8.8.8.8",
         "8.8.4.4",
         "1.1.1.1",
         "1.0.0.1",
         "9.9.9.9",
+        "localhost",
+        "example.com",
+        "example.invalid",
+        "apple.com",
         "captive.apple.com",
         "github.com",
         "google.com",
         "microsoft.com",
+        "cloudflare.com",
         "openwrt.org",
-        "example.com",
-        "example.invalid"
+        "ubuntu.com",
+        "debian.org",
+        "w3.org",
+        "yandex.ru"
     ];
 
     private readonly HashSet<string> _exactSet;
@@ -45,7 +52,9 @@ public sealed class Allowlist
             if (LooksLikeDomain(trimmed))
             {
                 string cleanDomain = trimmed.TrimStart('.');
-                _domainSuffixes.Add("." + cleanDomain);
+                string suffix = "." + cleanDomain;
+                if (!_domainSuffixes.Contains(suffix, StringComparer.OrdinalIgnoreCase))
+                    _domainSuffixes.Add(suffix);
             }
         }
     }

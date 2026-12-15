@@ -7,31 +7,43 @@
     <SolidColorBrush x:Key="HeaderBgBrush" Color="#2B303C" />
     <SolidColorBrush x:Key="EditorBgBrush" Color="#15181D" />
     <SolidColorBrush x:Key="EditorLineNumFgBrush" Color="#697386" />
-    <SolidColorBrush x:Key="ControlBgBrush" Color="#2C323E" />
-    <SolidColorBrush x:Key="ControlHoverBgBrush" Color="#394150" />
+    <SolidColorBrush x:Key="ControlBgBrush" Color="#2D2D30" />
+    <SolidColorBrush x:Key="ControlHoverBgBrush" Color="#3E3E42" />
+    <SolidColorBrush x:Key="ControlPressedBgBrush" Color="#505054" />
     <SolidColorBrush x:Key="BorderBrushPrimary" Color="#3E4656" />
     <SolidColorBrush x:Key="SplitterBgBrush" Color="#343B48" />
 
     <!-- Текст, выделение меню и акценты -->
-    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#E6EAF0" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F0F0F0" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#9AA4B4" />
     <SolidColorBrush x:Key="MenuHighlightBgBrush" Color="#264F78" />
     <SolidColorBrush x:Key="MenuHighlightFgBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#2B76D9" />
-    <SolidColorBrush x:Key="AccentHoverBrush" Color="#3B87EC" />
+    <SolidColorBrush x:Key="AccentBrush" Color="#0E639C" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1177BB" />
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#094771" />
     <SolidColorBrush x:Key="AccentFgBrush" Color="#FFFFFF" />
     <SolidColorBrush x:Key="SuccessBrush" Color="#2EA043" />
     <SolidColorBrush x:Key="DangerTextBrush" Color="#F87171" />
 
-    <!-- Переопределение системных кистей выделения -->
+    <!-- Подсветка поиска по тексту (все вхождения — золотистый; активное — яркий оранжевый) -->
+    <SolidColorBrush x:Key="SearchMatchBgBrush" Color="#6B5311" />
+    <SolidColorBrush x:Key="SearchMatchFgBrush" Color="#FFF4CC" />
+    <SolidColorBrush x:Key="SearchActiveMatchBgBrush" Color="#E06C00" />
+    <SolidColorBrush x:Key="SearchActiveMatchFgBrush" Color="#FFFFFF" />
+
+    <!-- Переопределение системных кистей Windows -->
+    <SolidColorBrush x:Key="{x:Static SystemColors.ControlTextBrushKey}" Color="#F0F0F0" />
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowTextBrushKey}" Color="#F0F0F0" />
+    <SolidColorBrush x:Key="{x:Static SystemColors.WindowBrushKey}" Color="#232730" />
+    <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}" Color="#232730" />
     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#264F78" />
     <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF" />
     <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#264F78" />
     <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#FFFFFF" />
     <SolidColorBrush x:Key="{x:Static SystemColors.MenuBrushKey}" Color="#232730" />
-    <SolidColorBrush x:Key="{x:Static SystemColors.MenuTextBrushKey}" Color="#E6EAF0" />
+    <SolidColorBrush x:Key="{x:Static SystemColors.MenuTextBrushKey}" Color="#F0F0F0" />
 
-    <!-- Подсветка секретов (ДО — мягкий коралловый; ПОСЛЕ — контрастные пастельные на тёмном) -->
+    <!-- Подсветка секретов (ДО — коралловый; ПОСЛЕ — контрастные пастельные на тёмном) -->
     <SolidColorBrush x:Key="HighlightSourceBgBrush" Color="#5C2324" />
     <SolidColorBrush x:Key="HighlightSourceFgBrush" Color="#FFD8D6" />
     <SolidColorBrush x:Key="ActiveLineBgBrush" Color="#332B76D9" />
@@ -45,28 +57,29 @@
     <SolidColorBrush x:Key="CatDomainBgBrush" Color="#19422B" />
     <SolidColorBrush x:Key="CatDomainFgBrush" Color="#A8F0C0" />
 
-    <!-- Компактные базовые стили -->
-    <Style TargetType="Button">
-        <Setter Property="Background" Value="{DynamicResource ControlBgBrush}" />
+    <!-- Неявные стили текстовых и базовых элементов -->
+    <Style TargetType="TextBlock">
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="8,3" />
-        <Setter Property="Margin" Value="0,0,4,0" />
-        <Setter Property="Cursor" Value="Hand" />
     </Style>
 
-    <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AccentFgBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
-        <Setter Property="FontWeight" Value="SemiBold" />
+    <Style TargetType="Label">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
     </Style>
 
     <Style TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Margin" Value="0,0,10,0" />
+    </Style>
+
+    <Style TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <Style TargetType="GroupBox">
+        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
     </Style>
 
     <Style TargetType="TextBox">
@@ -77,10 +90,282 @@
         <Setter Property="Padding" Value="4,2" />
     </Style>
 
-    <!-- Высококонтрастные ContextMenu, MenuItem и ComboBoxItem -->
-    <Style TargetType="ContextMenu">
+    <!-- Контрастный ToolTip -->
+    <Style TargetType="ToolTip">
+        <Setter Property="Background" Value="#252830" />
+        <Setter Property="Foreground" Value="#F0F0F0" />
+        <Setter Property="BorderBrush" Value="#525D70" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="9,5" />
+        <Setter Property="MaxWidth" Value="440" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToolTip">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}"
+                            CornerRadius="3">
+                        <TextBlock Text="{TemplateBinding Content}"
+                                   Foreground="{TemplateBinding Foreground}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Обычная кнопка -->
+    <Style TargetType="Button">
+        <Setter Property="Background" Value="#2D2D30" />
+        <Setter Property="Foreground" Value="#F0F0F0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}"
+                            CornerRadius="2">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#3E3E42" />
+                            <Setter Property="Foreground" Value="#F0F0F0" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#505054" />
+                            <Setter Property="Foreground" Value="#F0F0F0" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.42" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Кнопка-переключатель панели инструментов («🔍 Поиск») -->
+    <Style x:Key="ToolbarToggleButtonStyle" TargetType="ToggleButton">
+        <Setter Property="Background" Value="#2D2D30" />
+        <Setter Property="Foreground" Value="#F0F0F0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="Margin" Value="0,0,4,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}"
+                            CornerRadius="2">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#3E3E42" />
+                            <Setter Property="Foreground" Value="#F0F0F0" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#3B87EC" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Акцентная синяя кнопка («Копировать всё», «Сохранить») -->
+    <Style x:Key="AccentButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="#0E639C" />
+        <Setter Property="Foreground" Value="#FFFFFF" />
+        <Setter Property="BorderBrush" Value="#1177BB" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            Padding="{TemplateBinding Padding}"
+                            CornerRadius="2">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#1177BB" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#094771" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.42" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Вкладки TabControl / TabItem -->
+    <Style TargetType="TabControl">
         <Setter Property="Background" Value="{DynamicResource PanelBgBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
+    </Style>
+
+    <Style TargetType="TabItem">
+        <Setter Property="Background" Value="#2D2D30" />
+        <Setter Property="Foreground" Value="#D0D6E0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
+        <Setter Property="Padding" Value="10,5" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabItem">
+                    <Border x:Name="Bd"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1,1,1,0"
+                            Padding="{TemplateBinding Padding}"
+                            Margin="0,0,2,0"
+                            CornerRadius="2,2,0,0">
+                        <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#3E3E42" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Выпадающий список ComboBox и ComboBoxItem -->
+    <Style TargetType="ComboBox">
+        <Setter Property="Background" Value="#2D2D30" />
+        <Setter Property="Foreground" Value="#F0F0F0" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBox">
+                    <Grid>
+                        <ToggleButton Focusable="False"
+                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                      ClickMode="Press">
+                            <ToggleButton.Template>
+                                <ControlTemplate TargetType="ToggleButton">
+                                    <Border x:Name="Bd"
+                                            Background="#2D2D30"
+                                            BorderBrush="{DynamicResource BorderBrushPrimary}"
+                                            BorderThickness="1"
+                                            CornerRadius="2">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="▾"
+                                                       Foreground="#F0F0F0"
+                                                       VerticalAlignment="Center"
+                                                       Margin="6,0,7,0" />
+                                            <Border />
+                                        </DockPanel>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="#3E3E42" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </ToggleButton.Template>
+                        </ToggleButton>
+
+                        <ContentPresenter IsHitTestVisible="False"
+                                          Content="{TemplateBinding SelectionBoxItem}"
+                                          ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                          ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                          Margin="8,3,24,3"
+                                          VerticalAlignment="Center"
+                                          HorizontalAlignment="Left" />
+
+                        <Popup Placement="Bottom"
+                               IsOpen="{TemplateBinding IsDropDownOpen}"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="Slide">
+                            <Border MinWidth="{TemplateBinding ActualWidth}"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    Background="#232730"
+                                    BorderBrush="{DynamicResource BorderBrushPrimary}"
+                                    BorderThickness="1">
+                                <ScrollViewer SnapsToDevicePixels="True">
+                                    <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style TargetType="ComboBoxItem">
+        <Setter Property="Background" Value="#232730" />
+        <Setter Property="Foreground" Value="#F0F0F0" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ComboBoxItem">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
+                            <Setter Property="Foreground" Value="#FFFFFF" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Высококонтрастные ContextMenu и MenuItem -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="Background" Value="#232730" />
+        <Setter Property="Foreground" Value="#F0F0F0" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrushPrimary}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="2" />
@@ -100,7 +385,7 @@
 
     <Style TargetType="MenuItem">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        <Setter Property="Foreground" Value="#F0F0F0" />
         <Setter Property="Padding" Value="10,5" />
         <Setter Property="Template">
             <Setter.Value>
@@ -119,35 +404,6 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.42" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style TargetType="ComboBoxItem">
-        <Setter Property="Background" Value="#232730" />
-        <Setter Property="Foreground" Value="#E6EAF0" />
-        <Setter Property="Padding" Value="7,4" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ComboBoxItem">
-                    <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
-                            <Setter Property="Foreground" Value="#FFFFFF" />
-                        </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
-                            <Setter Property="Foreground" Value="#FFFFFF" />
-                        </Trigger>
-                        <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#264F78" />
-                            <Setter Property="Foreground" Value="#FFFFFF" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

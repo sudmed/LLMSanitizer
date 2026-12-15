@@ -7,7 +7,7 @@ using LLMSanitizer.Core.Models;
 namespace LLMSanitizer.App.Controls;
 
 /// <summary>
-/// Диапазон inline-подсветки в документе AvalonEdit.
+/// Диапазон inline-подсветки секрета в документе AvalonEdit.
 /// </summary>
 public readonly record struct HighlightSpan(int Start, int Length, SecretUiGroup UiGroup)
 {
@@ -15,7 +15,15 @@ public readonly record struct HighlightSpan(int Start, int Length, SecretUiGroup
 }
 
 /// <summary>
-/// Высокопроизводительный раскрасчик текста AvalonEdit (O(log N) бинарный поиск по видимым строкам).
+/// Диапазон совпадения текстового поиска в документе AvalonEdit.
+/// </summary>
+public readonly record struct SearchMatchSpan(int Start, int Length)
+{
+    public int End => Start + Length;
+}
+
+/// <summary>
+/// Высокопроизводительный раскрасчик секретов AvalonEdit (O(log N) бинарный поиск по видимым строкам).
 /// В левой панели подсвечивает найденные секреты коралловым фоном,
 /// в правой панели — плейсхолдеры/фейки пастельными цветами по категориям.
 /// </summary>
@@ -68,23 +76,23 @@ public sealed class SanitizerColorizer : DocumentColorizingTransformer
 
     public void RefreshThemeBrushes()
     {
-        _sourceBg = GetThemeBrush("HighlightSourceBgBrush", _sourceBg);
-        _sourceFg = GetThemeBrush("HighlightSourceFgBrush", _sourceFg);
+        _sourceBg = ThemeBrushResolver.GetBrush("HighlightSourceBgBrush", _sourceBg);
+        _sourceFg = ThemeBrushResolver.GetBrush("HighlightSourceFgBrush", _sourceFg);
 
-        _netBg = GetThemeBrush("CatNetworkBgBrush", _netBg);
-        _netFg = GetThemeBrush("CatNetworkFgBrush", _netFg);
+        _netBg = ThemeBrushResolver.GetBrush("CatNetworkBgBrush", _netBg);
+        _netFg = ThemeBrushResolver.GetBrush("CatNetworkFgBrush", _netFg);
 
-        _tokBg = GetThemeBrush("CatTokenBgBrush", _tokBg);
-        _tokFg = GetThemeBrush("CatTokenFgBrush", _tokFg);
+        _tokBg = ThemeBrushResolver.GetBrush("CatTokenBgBrush", _tokBg);
+        _tokFg = ThemeBrushResolver.GetBrush("CatTokenFgBrush", _tokFg);
 
-        _pwdBg = GetThemeBrush("CatPasswordBgBrush", _pwdBg);
-        _pwdFg = GetThemeBrush("CatPasswordFgBrush", _pwdFg);
+        _pwdBg = ThemeBrushResolver.GetBrush("CatPasswordBgBrush", _pwdBg);
+        _pwdFg = ThemeBrushResolver.GetBrush("CatPasswordFgBrush", _pwdFg);
 
-        _domBg = GetThemeBrush("CatDomainBgBrush", _domBg);
-        _domFg = GetThemeBrush("CatDomainFgBrush", _domFg);
+        _domBg = ThemeBrushResolver.GetBrush("CatDomainBgBrush", _domBg);
+        _domFg = ThemeBrushResolver.GetBrush("CatDomainFgBrush", _domFg);
 
-        _skippedMarkerFg = GetThemeBrush("TextSecondaryBrush", _skippedMarkerFg);
-        _activeLineBg = GetThemeBrush("ActiveLineBgBrush", _activeLineBg);
+        _skippedMarkerFg = ThemeBrushResolver.GetBrush("TextSecondaryBrush", _skippedMarkerFg);
+        _activeLineBg = ThemeBrushResolver.GetBrush("ActiveLineBgBrush", _activeLineBg);
     }
 
     protected override void ColorizeLine(DocumentLine line)
@@ -95,7 +103,6 @@ public sealed class SanitizerColorizer : DocumentColorizingTransformer
         int lineStart = line.Offset;
         int lineEnd = line.EndOffset;
 
-        // Подсветка разделителя "--- пропущено N строк ---" в режиме «Только отличия»
         string lineText = CurrentContext.Document.GetText(lineStart, Math.Min(line.Length, 20));
         if (lineText.StartsWith("--- пропущено ", StringComparison.Ordinal))
         {
@@ -112,7 +119,6 @@ public sealed class SanitizerColorizer : DocumentColorizingTransformer
             return;
         }
 
-        // Мягкая подсветка текущей строки при навигации [▲ Пред.] / [▼ След.]
         if (line.LineNumber == HighlightedLineNumber)
         {
             ChangeLinePart(lineStart, lineEnd, element =>
@@ -125,7 +131,6 @@ public sealed class SanitizerColorizer : DocumentColorizingTransformer
         if (spans.Length == 0)
             return;
 
-        // Бинарный поиск первого спана, у которого End > lineStart
         int idx = FindFirstIntersectingIndex(spans, lineStart);
         while (idx < spans.Length)
         {
@@ -186,8 +191,130 @@ public sealed class SanitizerColorizer : DocumentColorizingTransformer
 
         return result;
     }
+}
 
-    private static Brush GetThemeBrush(string key, Brush fallback)
+/// <summary>
+/// Лёгкий раскрасчик результатов поиска по тексту AvalonEdit (O(log N) по видимым строкам).
+/// Подсвечивает все найденные вхождения золотистым фоном, а текущее активное совпадение — ярким оранжевым.
+/// </summary>
+public sealed class SearchHighlightTransformer : DocumentColorizingTransformer
+{
+    private SearchMatchSpan[] _spans = [];
+    private Brush _matchBg = Brushes.Gold;
+    private Brush _matchFg = Brushes.Black;
+    private Brush _activeMatchBg = Brushes.DarkOrange;
+    private Brush _activeMatchFg = Brushes.White;
+
+    public int ActiveMatchOffset { get; set; } = -1;
+
+    public SearchHighlightTransformer()
+    {
+        RefreshThemeBrushes();
+    }
+
+    public void SetMatches(IReadOnlyList<SearchMatchSpan> sortedMatches, int activeMatchOffset = -1)
+    {
+        ActiveMatchOffset = activeMatchOffset;
+
+        if (sortedMatches is null || sortedMatches.Count == 0)
+        {
+            _spans = [];
+            return;
+        }
+
+        var copy = new SearchMatchSpan[sortedMatches.Count];
+        for (int i = 0; i < sortedMatches.Count; i++)
+            copy[i] = sortedMatches[i];
+
+        _spans = copy;
+    }
+
+    public void Clear()
+    {
+        _spans = [];
+        ActiveMatchOffset = -1;
+    }
+
+    public void RefreshThemeBrushes()
+    {
+        _matchBg = ThemeBrushResolver.GetBrush("SearchMatchBgBrush", _matchBg);
+        _matchFg = ThemeBrushResolver.GetBrush("SearchMatchFgBrush", _matchFg);
+        _activeMatchBg = ThemeBrushResolver.GetBrush("SearchActiveMatchBgBrush", _activeMatchBg);
+        _activeMatchFg = ThemeBrushResolver.GetBrush("SearchActiveMatchFgBrush", _activeMatchFg);
+    }
+
+    protected override void ColorizeLine(DocumentLine line)
+    {
+        SearchMatchSpan[] spans = _spans;
+        if (spans.Length == 0 || line.Length == 0)
+            return;
+
+        int lineStart = line.Offset;
+        int lineEnd = line.EndOffset;
+
+        int idx = FindFirstIntersectingIndex(spans, lineStart);
+        while (idx < spans.Length)
+        {
+            SearchMatchSpan span = spans[idx];
+            if (span.Start >= lineEnd)
+                break;
+
+            int partStart = Math.Max(span.Start, lineStart);
+            int partEnd = Math.Min(span.End, lineEnd);
+
+            if (partEnd > partStart)
+            {
+                bool isActive = span.Start == ActiveMatchOffset;
+                Brush bg = isActive ? _activeMatchBg : _matchBg;
+                Brush fg = isActive ? _activeMatchFg : _matchFg;
+
+                ChangeLinePart(partStart, partEnd, element =>
+                {
+                    element.TextRunProperties.SetBackgroundBrush(bg);
+                    element.TextRunProperties.SetForegroundBrush(fg);
+                    if (isActive)
+                    {
+                        Typeface tf = element.TextRunProperties.Typeface;
+                        element.TextRunProperties.SetTypeface(new Typeface(
+                            tf.FontFamily,
+                            tf.Style,
+                            FontWeights.Bold,
+                            tf.Stretch));
+                    }
+                });
+            }
+
+            idx++;
+        }
+    }
+
+    private static int FindFirstIntersectingIndex(SearchMatchSpan[] spans, int lineStart)
+    {
+        int lo = 0;
+        int hi = spans.Length - 1;
+        int result = spans.Length;
+
+        while (lo <= hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (spans[mid].End > lineStart)
+            {
+                result = mid;
+                hi = mid - 1;
+            }
+            else
+            {
+                lo = mid + 1;
+            }
+        }
+
+        return result;
+    }
+}
+
+internal static class ThemeBrushResolver
+{
+    public static Brush GetBrush(string key, Brush fallback)
     {
         if (Application.Current?.TryFindResource(key) is Brush brush)
         {

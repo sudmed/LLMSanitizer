@@ -7,6 +7,9 @@
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource WindowBgBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
+        TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+        ToolTipService.InitialShowDelay="300"
+        ToolTipService.ShowDuration="15000"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True">
 
@@ -55,8 +58,15 @@
                             Padding="8,4">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Content="Вставить" Padding="8,2" Click="PasteAiBtn_Click" />
-                                <Button Content="Очистить" Padding="8,2" Margin="0" Click="ClearAiBtn_Click" />
+                                <Button Content="Вставить"
+                                        Padding="8,2"
+                                        Click="PasteAiBtn_Click"
+                                        ToolTip="Вставить ответ ИИ из буфера обмена" />
+                                <Button Content="Очистить"
+                                        Padding="8,2"
+                                        Margin="0"
+                                        Click="ClearAiBtn_Click"
+                                        ToolTip="Очистить оба поля окна восстановления" />
                             </StackPanel>
                             <TextBlock Text="ОТВЕТ ИИ (С ПЛЕЙСХОЛДЕРАМИ / ФЕЙКАМИ)"
                                        FontWeight="Bold"
@@ -106,7 +116,8 @@
                                         Style="{StaticResource AccentButtonStyle}"
                                         Padding="10,2"
                                         Margin="0"
-                                        Click="CopyRestoredBtn_Click" />
+                                        Click="CopyRestoredBtn_Click"
+                                        ToolTip="Скопировать восстановленный текст с реальными данными в буфер обмена" />
                             </StackPanel>
                             <TextBlock Text="ВОССТАНОВЛЕННЫЙ ТЕКСТ"
                                        FontWeight="Bold"
@@ -131,7 +142,6 @@
         <DockPanel Grid.Row="2" Margin="0,8,0,0">
             <Button DockPanel.Dock="Right"
                     Content="Закрыть"
-                    IsCancel="True"
                     Width="100"
                     Margin="0"
                     Click="CloseBtn_Click" />

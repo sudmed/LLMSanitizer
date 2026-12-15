@@ -71,12 +71,22 @@ public sealed class VaultRowViewModel : INotifyPropertyChanged
 public partial class MainWindow : Window
 {
     private const long ScrollEchoSuppressionMs = 150;
+    private const int MaxSearchMatchesPerPane = 20_000;
+
+    private readonly record struct SearchHit(bool IsRightPanel, int LineNumber, int Start, int Length);
 
     private readonly App _app;
     private readonly SanitizerColorizer _leftColorizer;
     private readonly SanitizerColorizer _rightColorizer;
+    private readonly SearchHighlightTransformer _leftSearchHighlighter;
+    private readonly SearchHighlightTransformer _rightSearchHighlighter;
     private readonly DispatcherTimer _debounceTimer;
     private readonly ObservableCollection<VaultRowViewModel> _vaultRows = [];
+
+    private readonly List<SearchHit> _searchHits = [];
+    private List<SearchMatchSpan> _leftSearchSpans = [];
+    private List<SearchMatchSpan> _rightSearchSpans = [];
+    private int _currentSearchHitIndex = -1;
 
     private ScrollViewer? _leftScroll;
     private ScrollViewer? _rightScroll;
@@ -97,7 +107,7 @@ public partial class MainWindow : Window
     private bool _isUpdatingUi;
     private bool _isShuttingDown;
     private bool _trayHintShownOnce;
-    private SanitizedMatch? _contextMenuTargetMatch;
+    private string _contextMenuTargetText = string.Empty;
 
     public MainWindow()
     {
@@ -106,10 +116,21 @@ public partial class MainWindow : Window
 
         InitializeComponent();
 
+        // Отключаем встроенные синие гиперссылки AvalonEdit (высокий контраст URL в тёмной теме + Zero-Network)
+        LeftEditor.Options.EnableHyperlinks = false;
+        LeftEditor.Options.EnableEmailHyperlinks = false;
+        RightEditor.Options.EnableHyperlinks = false;
+        RightEditor.Options.EnableEmailHyperlinks = false;
+
         _leftColorizer = new SanitizerColorizer(isSourcePanel: true);
         _rightColorizer = new SanitizerColorizer(isSourcePanel: false);
+        _leftSearchHighlighter = new SearchHighlightTransformer();
+        _rightSearchHighlighter = new SearchHighlightTransformer();
+
         LeftEditor.TextArea.TextView.LineTransformers.Add(_leftColorizer);
+        LeftEditor.TextArea.TextView.LineTransformers.Add(_leftSearchHighlighter);
         RightEditor.TextArea.TextView.LineTransformers.Add(_rightColorizer);
+        RightEditor.TextArea.TextView.LineTransformers.Add(_rightSearchHighlighter);
 
         VaultGrid.ItemsSource = _vaultRows;
 
@@ -128,7 +149,6 @@ public partial class MainWindow : Window
         LoadStateFromConfig();
 
         _app.ThemeChanged += OnAppThemeChanged;
-        _app.GlobalHotkeyTriggered += OnGlobalHotkeyTriggered;
         _app.TrayClipboardSanitized += OnTrayClipboardSanitized;
 
         Loaded += MainWindow_Loaded;
@@ -140,7 +160,6 @@ public partial class MainWindow : Window
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
         EnsureScrollViewersAttached();
-        RefreshHotkeyStatusText();
         ApplyThemeVisualsToEditors();
 
         // Прогреваем Regex-детекторы конвейера асинхронно в фоне уже после отображения окна
@@ -198,12 +217,254 @@ public partial class MainWindow : Window
             FilterPiiCheck.IsChecked = cfg.EnablePii;
             FilterEntropyCheck.IsChecked = cfg.EnableEntropy;
             FilterCustomCheck.IsChecked = cfg.EnableCustomRules;
-
-            RefreshHotkeyStatusText();
         }
         finally
         {
             _isUpdatingUi = prevUpdating;
+        }
+    }
+
+    // ==================== ПОИСК ПО ТЕКСТУ В СТИЛЕ TOTAL COMMANDER ====================
+
+    private void SearchToggleBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (SearchToggleBtn.IsChecked == true)
+        {
+            SearchBarBorder.Visibility = Visibility.Visible;
+            RefreshSearchMatches(scrollToActive: true);
+            SearchQueryBox.Focus();
+            SearchQueryBox.SelectAll();
+        }
+        else
+        {
+            CloseSearchBar();
+        }
+    }
+
+    private void SearchCloseBtn_Click(object sender, RoutedEventArgs e) => CloseSearchBar();
+
+    private void CloseSearchBar()
+    {
+        SearchToggleBtn.IsChecked = false;
+        SearchBarBorder.Visibility = Visibility.Collapsed;
+        ClearSearchHighlights();
+    }
+
+    private void SearchQueryBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_isUpdatingUi || _isShuttingDown)
+            return;
+
+        _currentSearchHitIndex = 0;
+        RefreshSearchMatches(scrollToActive: true);
+    }
+
+    private void SearchQueryBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            NavigateSearchHit(delta: +1);
+        }
+    }
+
+    private void SearchPrevBtn_Click(object sender, RoutedEventArgs e) => NavigateSearchHit(delta: -1);
+
+    private void SearchNextBtn_Click(object sender, RoutedEventArgs e) => NavigateSearchHit(delta: +1);
+
+    private void SearchFilterOptions_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_isUpdatingUi || _isShuttingDown)
+            return;
+
+        _currentSearchHitIndex = 0;
+        RefreshSearchMatches(scrollToActive: true);
+    }
+
+    private void SearchScopeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isUpdatingUi || _isShuttingDown || SearchBarBorder is null)
+            return;
+
+        _currentSearchHitIndex = 0;
+        RefreshSearchMatches(scrollToActive: true);
+    }
+
+    private void ClearSearchHighlights()
+    {
+        _searchHits.Clear();
+        _leftSearchSpans = [];
+        _rightSearchSpans = [];
+        _currentSearchHitIndex = -1;
+
+        _leftSearchHighlighter.Clear();
+        _rightSearchHighlighter.Clear();
+        LeftEditor.TextArea.TextView.Redraw();
+        RightEditor.TextArea.TextView.Redraw();
+
+        SearchCounterText.Text = "0 / 0";
+        SearchCounterText.Foreground = TryFindResource("TextSecondaryBrush") as Brush ?? Brushes.Gray;
+    }
+
+    private void RefreshSearchMatches(bool scrollToActive)
+    {
+        if (_isShuttingDown || SearchBarBorder.Visibility != Visibility.Visible)
+            return;
+
+        string query = SearchQueryBox.Text;
+        if (string.IsNullOrEmpty(query))
+        {
+            ClearSearchHighlights();
+            return;
+        }
+
+        StringComparison comparison = SearchCaseCheck.IsChecked == true
+            ? StringComparison.Ordinal
+            : StringComparison.OrdinalIgnoreCase;
+
+        int scopeIndex = SearchScopeCombo.SelectedIndex;
+        bool searchLeft = scopeIndex is 0 or 1;
+        bool searchRight = scopeIndex is 0 or 2;
+
+        _searchHits.Clear();
+        _leftSearchSpans = searchLeft ? CollectPaneSearchSpans(LeftEditor, query, comparison, isRightPanel: false, _searchHits) : [];
+        _rightSearchSpans = searchRight ? CollectPaneSearchSpans(RightEditor, query, comparison, isRightPanel: true, _searchHits) : [];
+
+        if (scopeIndex == 0 && _searchHits.Count > 1)
+        {
+            _searchHits.Sort(static (a, b) =>
+            {
+                int lineCmp = a.LineNumber.CompareTo(b.LineNumber);
+                if (lineCmp != 0)
+                    return lineCmp;
+
+                int panelCmp = a.IsRightPanel.CompareTo(b.IsRightPanel);
+                return panelCmp != 0 ? panelCmp : a.Start.CompareTo(b.Start);
+            });
+        }
+
+        if (_searchHits.Count == 0)
+        {
+            _currentSearchHitIndex = -1;
+            _leftSearchHighlighter.SetMatches([], -1);
+            _rightSearchHighlighter.SetMatches([], -1);
+            LeftEditor.TextArea.TextView.Redraw();
+            RightEditor.TextArea.TextView.Redraw();
+
+            SearchCounterText.Text = "0 / 0";
+            SearchCounterText.Foreground = TryFindResource("DangerTextBrush") as Brush ?? Brushes.IndianRed;
+            return;
+        }
+
+        if (_currentSearchHitIndex < 0 || _currentSearchHitIndex >= _searchHits.Count)
+            _currentSearchHitIndex = 0;
+
+        ApplyActiveSearchHitVisuals(scrollToActive);
+    }
+
+    private static List<SearchMatchSpan> CollectPaneSearchSpans(
+        TextEditor editor,
+        string query,
+        StringComparison comparison,
+        bool isRightPanel,
+        List<SearchHit> allHits)
+    {
+        var paneSpans = new List<SearchMatchSpan>();
+        string text = editor.Text;
+        if (string.IsNullOrEmpty(text) || query.Length > text.Length)
+            return paneSpans;
+
+        int pos = 0;
+        int docLen = editor.Document.TextLength;
+
+        while (pos <= text.Length - query.Length && paneSpans.Count < MaxSearchMatchesPerPane)
+        {
+            int idx = text.IndexOf(query, pos, comparison);
+            if (idx < 0)
+                break;
+
+            paneSpans.Add(new SearchMatchSpan(idx, query.Length));
+
+            int lineNum = idx <= docLen ? editor.Document.GetLineByOffset(idx).LineNumber : 1;
+            allHits.Add(new SearchHit(isRightPanel, lineNum, idx, query.Length));
+
+            pos = idx + query.Length;
+        }
+
+        return paneSpans;
+    }
+
+    private void NavigateSearchHit(int delta)
+    {
+        if (SearchBarBorder.Visibility != Visibility.Visible)
+            return;
+
+        if (_searchHits.Count == 0)
+        {
+            RefreshSearchMatches(scrollToActive: true);
+            return;
+        }
+
+        if (_currentSearchHitIndex < 0)
+            _currentSearchHitIndex = delta > 0 ? 0 : _searchHits.Count - 1;
+        else
+            _currentSearchHitIndex = (_currentSearchHitIndex + delta + _searchHits.Count) % _searchHits.Count;
+
+        ApplyActiveSearchHitVisuals(scrollToActive: true);
+    }
+
+    private void ApplyActiveSearchHitVisuals(bool scrollToActive)
+    {
+        if (_currentSearchHitIndex < 0 || _currentSearchHitIndex >= _searchHits.Count)
+            return;
+
+        SearchHit active = _searchHits[_currentSearchHitIndex];
+        int leftActiveOffset = active.IsRightPanel ? -1 : active.Start;
+        int rightActiveOffset = active.IsRightPanel ? active.Start : -1;
+
+        _leftSearchHighlighter.SetMatches(_leftSearchSpans, leftActiveOffset);
+        _rightSearchHighlighter.SetMatches(_rightSearchSpans, rightActiveOffset);
+
+        SearchCounterText.Text = $"{_currentSearchHitIndex + 1} / {_searchHits.Count}";
+        SearchCounterText.Foreground = TryFindResource("TextPrimaryBrush") as Brush ?? Brushes.White;
+
+        LeftEditor.TextArea.TextView.Redraw();
+        RightEditor.TextArea.TextView.Redraw();
+
+        if (scrollToActive)
+        {
+            ScrollToSearchHit(active);
+        }
+    }
+
+    private void ScrollToSearchHit(SearchHit hit)
+    {
+        EnsureScrollViewersAttached();
+
+        TextEditor targetEditor = hit.IsRightPanel ? RightEditor : LeftEditor;
+        ScrollViewer? masterSv = hit.IsRightPanel ? _rightScroll : _leftScroll;
+        ScrollViewer? followerSv = hit.IsRightPanel ? _leftScroll : _rightScroll;
+
+        SetScrollMaster(masterSv);
+
+        if (hit.Start + hit.Length <= targetEditor.Document.TextLength)
+        {
+            var docLine = targetEditor.Document.GetLineByOffset(hit.Start);
+            int col = Math.Max(1, hit.Start - docLine.Offset + 1);
+            targetEditor.Select(hit.Start, hit.Length);
+            targetEditor.ScrollTo(docLine.LineNumber, col);
+        }
+
+        if (masterSv is not null && followerSv is not null)
+        {
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                if (_isShuttingDown)
+                    return;
+
+                SetScrollMaster(masterSv);
+                PropagateScrollOffsets(masterSv, followerSv);
+            }, DispatcherPriority.Loaded);
         }
     }
 
@@ -312,7 +573,6 @@ public partial class MainWindow : Window
 
         long now = Environment.TickCount64;
 
-        // Подавляем асинхронное ответное эхо от ведомой панели
         if (_scrollMaster is not null &&
             !ReferenceEquals(_scrollMaster, source) &&
             (now - _lastMasterScrollTick) < ScrollEchoSuppressionMs)
@@ -431,7 +691,7 @@ public partial class MainWindow : Window
             LeftEditor.IsReadOnly = diffOnly;
             LeftModeHintText.Text = diffOnly
                 ? "Режим «Только отличия» (для редактирования снимите галочку)"
-                : "Drag & Drop файла | ПКМ / Ctrl+M — скрыть везде";
+                : "Drag & Drop файла | ПКМ — Белый / Чёрный список";
 
             bool leftTextReplaced = false;
             if (diffOnly)
@@ -459,6 +719,11 @@ public partial class MainWindow : Window
             _rightColorizer.HighlightedLineNumber = -1;
             _leftColorizer.SetSpans(viewData.LeftHighlights);
             _rightColorizer.SetSpans(viewData.RightHighlights);
+
+            if (SearchBarBorder.Visibility == Visibility.Visible)
+            {
+                RefreshSearchMatches(scrollToActive: false);
+            }
 
             LeftEditor.TextArea.TextView.Redraw();
             RightEditor.TextArea.TextView.Redraw();
@@ -580,16 +845,7 @@ public partial class MainWindow : Window
         _ = RunSanitizationAsync();
     }
 
-    // ==================== ГОРЯЧИЕ КЛАВИШИ ОКНА И ВЫХОД ====================
-
-    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Q && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-        {
-            e.Handled = true;
-            _app.RequestExit();
-        }
-    }
+    // ==================== ЗАВЕРШЕНИЕ РАБОТЫ ====================
 
     private void ExitAppBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -629,7 +885,6 @@ public partial class MainWindow : Window
 
         LeftEditor.TextChanged -= LeftEditor_TextChanged;
         _app.ThemeChanged -= OnAppThemeChanged;
-        _app.GlobalHotkeyTriggered -= OnGlobalHotkeyTriggered;
         _app.TrayClipboardSanitized -= OnTrayClipboardSanitized;
 
         CaptureWindowGeometryIntoConfig();
@@ -702,6 +957,12 @@ public partial class MainWindow : Window
             _rightColorizer.HighlightedLineNumber = -1;
             _leftColorizer.SetSpans([]);
             _rightColorizer.SetSpans([]);
+
+            if (SearchBarBorder.Visibility == Visibility.Visible)
+            {
+                RefreshSearchMatches(scrollToActive: false);
+            }
+
             LeftEditor.TextArea.TextView.Redraw();
             RightEditor.TextArea.TextView.Redraw();
 
@@ -838,7 +1099,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== DRAG & DROP, ХОТКЕИ И КОНТЕКСТНОЕ МЕНЮ РЕДАКТОРА ====================
+    // ==================== DRAG & DROP И КОНТЕКСТНОЕ МЕНЮ ПКМ (БЕЛЫЙ И ЧЁРНЫЙ СПИСКИ) ====================
 
     private void LeftEditor_PreviewDragOver(object sender, DragEventArgs e)
     {
@@ -862,33 +1123,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LeftEditor_PreviewKeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-        {
-            e.Handled = true;
-            MaskSelectedTextEverywhere();
-            return;
-        }
-
-        if (e.Key == Key.F3)
-        {
-            e.Handled = true;
-            NavigateMatch((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift ? -1 : +1);
-            return;
-        }
-
-        if (DiffOnlyCheck.IsChecked == true &&
-            e.Key == Key.V &&
-            (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-        {
-            e.Handled = true;
-            PasteBtn_Click(sender, e);
-        }
-    }
-
     private void LeftEditor_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
+        // Если ничего не выделено мышью, ставим каретку точно под курсор перед открытием контекстного меню
         if (LeftEditor.SelectionLength == 0)
         {
             TextViewPosition? pos = LeftEditor.GetPositionFromPoint(e.GetPosition(LeftEditor));
@@ -902,45 +1139,49 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LeftEditorMenu_Opened(object sender, RoutedEventArgs e)
+    private void LeftEditor_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        bool isFullMode = DiffOnlyCheck.IsChecked != true;
         string selected = LeftEditor.SelectedText;
-        bool hasSelection = isFullMode && !string.IsNullOrEmpty(selected);
+        MenuCopySelection.IsEnabled = !string.IsNullOrEmpty(selected);
 
-        MenuMaskEverywhere.IsEnabled = hasSelection;
-
-        _contextMenuTargetMatch = isFullMode ? FindMatchAtCaretOrSelection() : null;
-        if (_contextMenuTargetMatch is not null)
+        // 1. Если пользователь выделил мышью текст — берём ровно LeftEditor.SelectedText.
+        // 2. Иначе, если курсор находится внутри уже найденного секрета (в полном режиме) — берём OriginalValue этого секрета.
+        string targetText = string.Empty;
+        if (!string.IsNullOrEmpty(selected))
         {
-            string shortPreview = TruncateForMenu(_contextMenuTargetMatch.OriginalValue);
-            MenuExcludeSession.Header = $"Исключить (не скрывать): «{shortPreview}»";
-            MenuExcludeSession.IsEnabled = true;
-
-            MenuAddToAllowlist.Header = $"Добавить в постоянный белый список: «{shortPreview}»";
-            MenuAddToAllowlist.IsEnabled = true;
+            targetText = selected;
         }
-        else if (hasSelection)
+        else if (DiffOnlyCheck.IsChecked != true)
         {
-            string shortPreview = TruncateForMenu(selected);
-            MenuExcludeSession.Header = "Исключить (не скрывать)";
-            MenuExcludeSession.IsEnabled = false;
-
-            MenuAddToAllowlist.Header = $"Добавить в постоянный белый список: «{shortPreview}»";
-            MenuAddToAllowlist.IsEnabled = true;
+            SanitizedMatch? hit = FindMatchAtCaret();
+            if (hit is not null)
+                targetText = hit.OriginalValue;
         }
-        else
+
+        _contextMenuTargetText = targetText;
+        bool hasTarget = !string.IsNullOrEmpty(targetText) && !string.IsNullOrWhiteSpace(targetText);
+        Visibility targetVisibility = hasTarget ? Visibility.Visible : Visibility.Collapsed;
+
+        MenuMaskSeparator.Visibility = targetVisibility;
+        MenuMaskSession.Visibility = targetVisibility;
+        MenuAddToBlacklist.Visibility = targetVisibility;
+        MenuExcludeSeparator.Visibility = targetVisibility;
+        MenuExcludeSession.Visibility = targetVisibility;
+        MenuAddToAllowlist.Visibility = targetVisibility;
+
+        if (hasTarget)
         {
-            MenuExcludeSession.Header = "Исключить (не скрывать)";
-            MenuExcludeSession.IsEnabled = false;
-            MenuAddToAllowlist.Header = "Добавить в постоянный белый список";
-            MenuAddToAllowlist.IsEnabled = false;
+            string preview = TruncateForMenu(targetText, maxLength: 30);
+            MenuMaskSession.Header = $"Скрыть везде (эта сессия): \"{preview}\"";
+            MenuAddToBlacklist.Header = $"Добавить в Чёрный список (всегда скрывать): \"{preview}\"";
+            MenuExcludeSession.Header = $"Исключить (эта сессия): \"{preview}\"";
+            MenuAddToAllowlist.Header = $"Добавить в Белый список (никогда не скрывать): \"{preview}\"";
         }
     }
 
-    private SanitizedMatch? FindMatchAtCaretOrSelection()
+    private SanitizedMatch? FindMatchAtCaret()
     {
-        int offset = LeftEditor.SelectionLength > 0 ? LeftEditor.SelectionStart : LeftEditor.CaretOffset;
+        int offset = LeftEditor.CaretOffset;
         foreach (SanitizedMatch m in _currentResult.Matches)
         {
             if (offset >= m.OriginalStart && offset <= m.OriginalEnd)
@@ -950,67 +1191,84 @@ public partial class MainWindow : Window
         return null;
     }
 
-    private void MenuMaskEverywhere_Click(object sender, RoutedEventArgs e) => MaskSelectedTextEverywhere();
-
-    private void MaskSelectedTextEverywhere()
+    private void MenuMaskSession_Click(object sender, RoutedEventArgs e)
     {
-        if (DiffOnlyCheck.IsChecked == true)
+        string target = _contextMenuTargetText;
+        if (string.IsNullOrEmpty(target))
             return;
 
-        string selected = LeftEditor.SelectedText;
-        if (string.IsNullOrWhiteSpace(selected))
+        _app.SessionState.SessionExcludedValues.Remove(target);
+        if (!_app.SessionState.ManualSecrets.Contains(target, StringComparer.Ordinal))
+        {
+            _app.SessionState.ManualSecrets.Add(target);
+        }
+
+        EnsureCustomRulesEnabled();
+        _ = RunSanitizationAsync();
+    }
+
+    private void MenuAddToBlacklist_Click(object sender, RoutedEventArgs e)
+    {
+        string target = _contextMenuTargetText;
+        if (string.IsNullOrEmpty(target))
             return;
 
-        _app.SessionState.SessionExcludedValues.Remove(selected);
-        if (!_app.SessionState.ManualSecrets.Contains(selected, StringComparer.Ordinal))
+        _app.SessionState.SessionExcludedValues.Remove(target);
+
+        // Удаляем из Белого списка, если строка была там
+        _app.Config.AllowlistItems.RemoveAll(s => string.Equals(s, target, StringComparison.OrdinalIgnoreCase));
+
+        if (!_app.Config.Blacklist.Contains(target, StringComparer.OrdinalIgnoreCase))
         {
-            _app.SessionState.ManualSecrets.Add(selected);
+            _app.Config.Blacklist.Add(target);
         }
 
-        if (!_app.Config.EnableCustomRules)
-        {
-            _app.Config.EnableCustomRules = true;
-            ApplyFontAndFilterControlsFromConfig();
-        }
-
+        EnsureCustomRulesEnabled();
+        _app.SaveConfig();
         _ = RunSanitizationAsync();
     }
 
     private void MenuExcludeSession_Click(object sender, RoutedEventArgs e)
     {
-        if (_contextMenuTargetMatch is null)
+        string target = _contextMenuTargetText;
+        if (string.IsNullOrEmpty(target))
             return;
 
-        string val = _contextMenuTargetMatch.OriginalValue;
-        _app.SessionState.ManualSecrets.Remove(val);
-        _app.SessionState.SessionExcludedValues.Add(val);
+        _app.SessionState.ManualSecrets.RemoveAll(s => string.Equals(s, target, StringComparison.Ordinal));
+        _app.SessionState.SessionExcludedValues.Add(target);
         _ = RunSanitizationAsync();
     }
 
     private void MenuAddToAllowlist_Click(object sender, RoutedEventArgs e)
     {
-        string? targetValue = _contextMenuTargetMatch?.OriginalValue;
-        if (string.IsNullOrWhiteSpace(targetValue))
-            targetValue = LeftEditor.SelectedText;
-
-        AddValueToPermanentAllowlist(targetValue);
+        AddValueToPermanentAllowlist(_contextMenuTargetText);
     }
 
     private void AddValueToPermanentAllowlist(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrEmpty(value) || string.IsNullOrWhiteSpace(value))
             return;
 
-        string trimmed = value.Trim();
-        _app.SessionState.ManualSecrets.Remove(trimmed);
+        // Удаляем из сессионных скрытий и из постоянного Чёрного списка, если строка была там
+        _app.SessionState.ManualSecrets.RemoveAll(s => string.Equals(s, value, StringComparison.OrdinalIgnoreCase));
+        _app.Config.Blacklist.RemoveAll(s => string.Equals(s, value, StringComparison.OrdinalIgnoreCase));
 
-        if (!_app.Config.AllowlistItems.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+        if (!_app.Config.AllowlistItems.Contains(value, StringComparer.OrdinalIgnoreCase))
         {
-            _app.Config.AllowlistItems.Add(trimmed);
-            _app.SaveConfig();
+            _app.Config.AllowlistItems.Add(value);
         }
 
+        _app.SaveConfig();
         _ = RunSanitizationAsync();
+    }
+
+    private void EnsureCustomRulesEnabled()
+    {
+        if (!_app.Config.EnableCustomRules)
+        {
+            _app.Config.EnableCustomRules = true;
+            ApplyFontAndFilterControlsFromConfig();
+        }
     }
 
     private void LeftCopyMenu_Click(object sender, RoutedEventArgs e) => LeftEditor.Copy();
@@ -1140,6 +1398,11 @@ public partial class MainWindow : Window
             UpdateThemeButtonCaption();
             ApplyThemeVisualsToEditors();
 
+            if (SearchBarBorder.Visibility == Visibility.Visible)
+            {
+                RefreshSearchMatches(scrollToActive: false);
+            }
+
             foreach (VaultRowViewModel row in _vaultRows)
             {
                 (Brush bg, Brush fg) = GetCategoryBadgeBrushes(row.Category.GetUiGroup());
@@ -1182,28 +1445,10 @@ public partial class MainWindow : Window
 
         _leftColorizer.RefreshThemeBrushes();
         _rightColorizer.RefreshThemeBrushes();
+        _leftSearchHighlighter.RefreshThemeBrushes();
+        _rightSearchHighlighter.RefreshThemeBrushes();
         LeftEditor.TextArea.TextView.Redraw();
         RightEditor.TextArea.TextView.Redraw();
-    }
-
-    public void RefreshHotkeyStatusText()
-    {
-        string combo = GlobalHotkeyService.FormatDisplay(_app.Config);
-        bool registered = _app.HotkeyService?.IsRegistered == true;
-        HotkeyStatusText.Text = registered
-            ? $"Хоткей: {combo}"
-            : $"Хоткей: {combo} (не зарегистрирован)";
-    }
-
-    private void OnGlobalHotkeyTriggered()
-    {
-        if (_isShuttingDown)
-            return;
-
-        if (ClipboardService.TryGetText(out string clipText))
-        {
-            LoadNewSourceText(clipText, "Буфер обмена");
-        }
     }
 
     private void OnTrayClipboardSanitized(SanitizeResult result)
@@ -1233,7 +1478,7 @@ public partial class MainWindow : Window
                 _trayHintShownOnce = true;
                 _app.TrayService?.ShowBalloon(
                     "LLMSanitizer работает в фоне",
-                    "Окно свёрнуто в трей. Для полного выхода нажмите Ctrl+Q или выберите «Выход» в меню трея.");
+                    "Окно свёрнуто в трей. Для полного выхода нажмите кнопку «Выход» или выберите «Выход» в меню трея.");
             }
         }
     }
@@ -1285,9 +1530,18 @@ public partial class MainWindow : Window
         return (bg, fg);
     }
 
-    private static string TruncateForMenu(string text)
+    private static string TruncateForMenu(string text, int maxLength = 30)
     {
-        string clean = text.Replace("\r", " ").Replace("\n", " ").Trim();
-        return clean.Length <= 28 ? clean : clean[..25] + "...";
+        // В WPF MenuItem символ '_' трактуется как мнемонический AccessKey, поэтому удваиваем '_' для точного отображения
+        string singleLine = text
+            .Replace("\r\n", " ", StringComparison.Ordinal)
+            .Replace('\r', ' ')
+            .Replace('\n', ' ')
+            .Trim();
+
+        if (singleLine.Length > maxLength)
+            singleLine = singleLine[..maxLength] + "...";
+
+        return singleLine.Replace("_", "__", StringComparison.Ordinal);
     }
 }

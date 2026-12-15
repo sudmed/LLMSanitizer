@@ -5,8 +5,9 @@ namespace LLMSanitizer.Core.Detectors;
 
 /// <summary>
 /// Слой 2 (Категория «Пользовательские правила»):
-/// - Ручные маскировки текущей сессии (Ctrl+M) с наивысшим приоритетом ManualRule.
-/// - Пользовательские регулярные выражения (CustomRule) с приоритетом CustomRegex.
+/// - Постоянный Чёрный список (Options.Blacklist) — точные литеральные подстроки без требования границ слова \b (IgnoreCase), наивысший приоритет ManualRule.
+/// - Ручные маскировки текущей сессии (Options.ManualSecrets) — наивысший приоритет ManualRule.
+/// - Пользовательские регулярные выражения (Options.CustomRules) — приоритет CustomRegex.
 /// </summary>
 public sealed class CustomRuleDetector : ISecretDetector
 {
@@ -19,8 +20,55 @@ public sealed class CustomRuleDetector : ISecretDetector
         if (string.IsNullOrEmpty(input))
             return;
 
+        DetectBlacklistLiterals(context, results);
         DetectManualSecrets(context, results);
         DetectCustomRegexRules(context, results);
+    }
+
+    private static void DetectBlacklistLiterals(DetectionContext context, List<SecretMatch> results)
+    {
+        List<string> blacklist = context.Options.Blacklist;
+        if (blacklist.Count == 0)
+            return;
+
+        string input = context.Input;
+
+        // Обрабатываем более длинные строки первыми
+        foreach (string rawItem in blacklist.OrderByDescending(static s => s?.Length ?? 0))
+        {
+            if (string.IsNullOrEmpty(rawItem))
+                continue;
+
+            if (context.Options.SessionExcludedValues.Contains(rawItem))
+                continue;
+
+            int itemLen = rawItem.Length;
+            if (itemLen > input.Length)
+                continue;
+
+            int searchFrom = 0;
+            while (searchFrom <= input.Length - itemLen)
+            {
+                // Литеральный поиск без границ слова \b и без учёта регистра (эквивалент Regex.Escape + IgnoreCase)
+                int idx = input.IndexOf(rawItem, searchFrom, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0)
+                    break;
+
+                string matchedSlice = input.Substring(idx, itemLen);
+                if (!context.Options.SessionExcludedValues.Contains(matchedSlice))
+                {
+                    results.Add(new SecretMatch(
+                        idx,
+                        itemLen,
+                        matchedSlice,
+                        SecretCategory.Custom,
+                        MatchPriority.ManualRule,
+                        "CUSTOM"));
+                }
+
+                searchFrom = idx + itemLen;
+            }
+        }
     }
 
     private static void DetectManualSecrets(DetectionContext context, List<SecretMatch> results)

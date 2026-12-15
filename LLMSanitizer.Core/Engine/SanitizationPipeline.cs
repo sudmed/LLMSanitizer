@@ -8,11 +8,15 @@ namespace LLMSanitizer.Core.Engine;
 
 /// <summary>
 /// Главный 3-слойный конвейер санитизации текста.
-/// Объединяет Слой 1 (Key-Value/Context), Слой 2 (Regex + Validators) и Слой 3 (Shannon Entropy),
-/// разрешает пересечения через OverlapResolver и детерминированно формирует замену через SessionVault.
+/// Объединяет Слой 1 (Key-Value/Context), Слой 2 (Regex + Validators + Blacklist) и Слой 3 (Shannon Entropy),
+/// защищает диапазоны Белого списка (ProtectedSpans), разрешает пересечения через OverlapResolver
+/// и детерминированно формирует замену через SessionVault.
 /// </summary>
 public sealed class SanitizationPipeline
 {
+    private static readonly HashSet<string> BuiltInDefaultAllowlistSet =
+        new(Allowlist.DefaultEntries, StringComparer.OrdinalIgnoreCase);
+
     private readonly SessionVault _vault;
     private readonly Lazy<IReadOnlyList<ISecretDetector>> _lazyDetectors;
     private int _isWarmedUp;
@@ -23,7 +27,6 @@ public sealed class SanitizationPipeline
     {
         _vault = vault ?? new SessionVault();
 
-        // Ленивая инициализация детекторов обеспечивает мгновенный холодный старт UI окна
         _lazyDetectors = new Lazy<IReadOnlyList<ISecretDetector>>(
             static () =>
             [
@@ -102,6 +105,7 @@ public sealed class SanitizationPipeline
 
         var allowlist = new Allowlist(options.AllowlistItems);
         List<(int Start, int End)> safeUrlSpans = UrlSafetyHelper.FindSafeAllowlistedUrlSpans(input, allowlist);
+        (int Start, int End)[] protectedAllowlistSpans = BuildProtectedAllowlistSpans(input, options);
 
         var context = new DetectionContext
         {
@@ -121,6 +125,23 @@ public sealed class SanitizationPipeline
         {
             cancellationToken.ThrowIfCancellationRequested();
             detector.Detect(context, candidates);
+        }
+
+        // Отбрасываем любые совпадения от Слоёв 1, 2 и 3, попадающие в защищённые диапазоны пользовательского Белого списка
+        // (совпадения с приоритетом ManualRule из явного Blacklist / ручного скрытия имеют наивысший приоритет)
+        if (protectedAllowlistSpans.Length > 0 && candidates.Count > 0)
+        {
+            var filtered = new List<SecretMatch>(candidates.Count);
+            foreach (SecretMatch cand in candidates)
+            {
+                if (cand.Priority == MatchPriority.ManualRule ||
+                    !IntersectsProtectedSpans(protectedAllowlistSpans, cand.Start, cand.End))
+                {
+                    filtered.Add(cand);
+                }
+            }
+
+            candidates = filtered;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -266,6 +287,122 @@ public sealed class SanitizationPipeline
             ElapsedMilliseconds = sw.Elapsed.TotalMilliseconds,
             ChangedLineNumbers = changedLines
         };
+    }
+
+    /// <summary>
+    /// Строит защищённые диапазоны (ProtectedSpans) для пользовательских записей Allowlist и SessionExcludedValues.
+    /// Базовые встроенные IP/домены (BuiltInDefaultAllowlistSet) уже проверяются за O(1) через HashSet и SafeAllowlistedUrlSpans,
+    /// поэтому для них не выполняются избыточные проходы по мегабайтным логам.
+    /// </summary>
+    private static (int Start, int End)[] BuildProtectedAllowlistSpans(string input, SanitizeOptions options)
+    {
+        var rawSpans = new List<(int Start, int End)>();
+
+        foreach (string item in options.AllowlistItems)
+        {
+            if (string.IsNullOrEmpty(item) || BuiltInDefaultAllowlistSet.Contains(item))
+                continue;
+
+            CollectProtectedItemSpans(input, item, StringComparison.OrdinalIgnoreCase, rawSpans);
+        }
+
+        foreach (string excluded in options.SessionExcludedValues)
+        {
+            if (string.IsNullOrEmpty(excluded))
+                continue;
+
+            CollectProtectedItemSpans(input, excluded, StringComparison.Ordinal, rawSpans);
+        }
+
+        if (rawSpans.Count == 0)
+            return [];
+
+        rawSpans.Sort(static (a, b) =>
+        {
+            int c = a.Start.CompareTo(b.Start);
+            return c != 0 ? c : a.End.CompareTo(b.End);
+        });
+
+        var merged = new List<(int Start, int End)>(rawSpans.Count);
+        (int curStart, int curEnd) = rawSpans[0];
+
+        for (int i = 1; i < rawSpans.Count; i++)
+        {
+            (int nextStart, int nextEnd) = rawSpans[i];
+            if (nextStart <= curEnd)
+            {
+                if (nextEnd > curEnd)
+                    curEnd = nextEnd;
+            }
+            else
+            {
+                merged.Add((curStart, curEnd));
+                curStart = nextStart;
+                curEnd = nextEnd;
+            }
+        }
+
+        merged.Add((curStart, curEnd));
+        return merged.ToArray();
+    }
+
+    private static void CollectProtectedItemSpans(
+        string input,
+        string item,
+        StringComparison comparison,
+        List<(int Start, int End)> target)
+    {
+        int len = item.Length;
+        if (len == 0 || len > input.Length)
+            return;
+
+        // Если в строке нет букв, SIMD Ordinal поиск работает в 15-20 раз быстрее OrdinalIgnoreCase с тем же результатом
+        bool hasLetters = false;
+        for (int i = 0; i < item.Length; i++)
+        {
+            if (char.IsLetter(item[i]))
+            {
+                hasLetters = true;
+                break;
+            }
+        }
+
+        StringComparison effectiveComparison = hasLetters ? comparison : StringComparison.Ordinal;
+
+        int searchFrom = 0;
+        while (searchFrom <= input.Length - len)
+        {
+            int idx = input.IndexOf(item, searchFrom, effectiveComparison);
+            if (idx < 0)
+                break;
+
+            int end = idx + len;
+            target.Add((idx, end));
+            searchFrom = end;
+        }
+    }
+
+    private static bool IntersectsProtectedSpans((int Start, int End)[] mergedSpans, int start, int end)
+    {
+        int lo = 0;
+        int hi = mergedSpans.Length - 1;
+        int candidateIdx = -1;
+
+        while (lo <= hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (mergedSpans[mid].Start < end)
+            {
+                candidateIdx = mid;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+
+        return candidateIdx >= 0 && mergedSpans[candidateIdx].End > start;
     }
 
     private sealed class VaultAggregate
