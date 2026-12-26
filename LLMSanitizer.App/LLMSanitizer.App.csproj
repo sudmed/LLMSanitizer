@@ -5,6 +5,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <AssemblyName>LLMSanitizer</AssemblyName>
     <RootNamespace>LLMSanitizer.App</RootNamespace>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
@@ -19,6 +20,10 @@
   <ItemGroup>
     <Using Remove="System.Drawing" />
     <Using Remove="System.Windows.Forms" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
   </ItemGroup>
 
   <ItemGroup>

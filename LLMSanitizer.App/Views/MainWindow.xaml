@@ -4,6 +4,7 @@
         xmlns:avalonEdit="http://icsharpcode.net/sharpdevelop/avalonedit"
         xmlns:views="clr-namespace:LLMSanitizer.App.Views"
         Title="LLMSanitizer — Локальная санитизация логов и конфигов (100% Офлайн)"
+        Icon="pack://application:,,,/Assets/app.ico"
         Width="1240" Height="780"
         MinWidth="860" MinHeight="540"
         Background="{DynamicResource WindowBgBrush}"

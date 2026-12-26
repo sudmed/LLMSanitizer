@@ -1,8 +1,10 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Resources;
 using Drawing = System.Drawing;
 using Drawing2D = System.Drawing.Drawing2D;
 using Forms = System.Windows.Forms;
@@ -10,10 +12,13 @@ using Forms = System.Windows.Forms;
 namespace LLMSanitizer.App.Services;
 
 /// <summary>
-/// Сервис иконки в системном трее (NotifyIcon) с программной генерацией иконки 16x16 в памяти.
+/// Сервис иконки в системном трее (NotifyIcon), загружающий единую иконку приложения из ресурса app.ico
+/// (с безопасным fallback на программную генерацию в памяти).
 /// </summary>
 public sealed class TrayService : IDisposable
 {
+    private const string AppIconPackUri = "pack://application:,,,/Assets/app.ico";
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool DestroyIcon(IntPtr hIcon);
@@ -31,7 +36,7 @@ public sealed class TrayService : IDisposable
 
     public TrayService()
     {
-        (_trayIcon, WindowIconSource) = CreateInMemoryAppIcons();
+        (_trayIcon, WindowIconSource) = LoadAppIconsOrFallback();
 
         _menu = new Forms.ContextMenuStrip();
 
@@ -81,6 +86,43 @@ public sealed class TrayService : IDisposable
             tipTitle: title,
             tipText: message,
             tipIcon: isWarning ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+    }
+
+    private static (Drawing.Icon TrayIcon, ImageSource WpfIcon) LoadAppIconsOrFallback()
+    {
+        try
+        {
+            var iconUri = new Uri(AppIconPackUri, UriKind.Absolute);
+            StreamResourceInfo? resourceInfo = Application.GetResourceStream(iconUri);
+            if (resourceInfo?.Stream is not null)
+            {
+                using Stream stream = resourceInfo.Stream;
+                Drawing.Size desiredTraySize = Forms.SystemInformation.SmallIconSize;
+                if (desiredTraySize.Width <= 0 || desiredTraySize.Height <= 0)
+                    desiredTraySize = new Drawing.Size(16, 16);
+
+                var trayIcon = new Drawing.Icon(stream, desiredTraySize);
+                try
+                {
+                    BitmapFrame wpfIcon = BitmapFrame.Create(iconUri);
+                    if (wpfIcon.CanFreeze && !wpfIcon.IsFrozen)
+                        wpfIcon.Freeze();
+
+                    return (trayIcon, wpfIcon);
+                }
+                catch
+                {
+                    trayIcon.Dispose();
+                    throw;
+                }
+            }
+        }
+        catch
+        {
+            // Безопасный откат к программно генерируемой иконке при недоступности ресурса
+        }
+
+        return CreateInMemoryAppIcons();
     }
 
     private static (Drawing.Icon TrayIcon, ImageSource WpfIcon) CreateInMemoryAppIcons()
