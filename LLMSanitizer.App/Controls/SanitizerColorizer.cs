@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using ICSharpCode.AvalonEdit.Document;
 using ICSharpCode.AvalonEdit.Rendering;
+using LLMSanitizer.Core.Engine;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.App.Controls;
@@ -103,20 +104,23 @@ public sealed class SanitizerColorizer : DocumentColorizingTransformer
         int lineStart = line.Offset;
         int lineEnd = line.EndOffset;
 
-        string lineText = CurrentContext.Document.GetText(lineStart, Math.Min(line.Length, 20));
-        if (lineText.StartsWith("--- пропущено ", StringComparison.Ordinal))
+        if (line.Length <= 80 && CurrentContext.Document.GetCharAt(lineStart) == '-')
         {
-            ChangeLinePart(lineStart, lineEnd, element =>
+            string lineText = CurrentContext.Document.GetText(lineStart, line.Length);
+            if (DiffViewBuilder.IsSkippedLinesMarker(lineText.AsSpan()))
             {
-                element.TextRunProperties.SetForegroundBrush(_skippedMarkerFg);
-                Typeface tf = element.TextRunProperties.Typeface;
-                element.TextRunProperties.SetTypeface(new Typeface(
-                    tf.FontFamily,
-                    FontStyles.Italic,
-                    FontWeights.Normal,
-                    tf.Stretch));
-            });
-            return;
+                ChangeLinePart(lineStart, lineEnd, element =>
+                {
+                    element.TextRunProperties.SetForegroundBrush(_skippedMarkerFg);
+                    Typeface tf = element.TextRunProperties.Typeface;
+                    element.TextRunProperties.SetTypeface(new Typeface(
+                        tf.FontFamily,
+                        FontStyles.Italic,
+                        FontWeights.Normal,
+                        tf.Stretch));
+                });
+                return;
+            }
         }
 
         if (line.LineNumber == HighlightedLineNumber)

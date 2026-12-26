@@ -1,4 +1,5 @@
 using System.Text;
+using LLMSanitizer.Core.Localization;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.Core.Engine;
@@ -11,7 +12,7 @@ public static class DiffViewBuilder
 {
     public sealed record DiffView(string LeftFilteredText, string RightFilteredText);
 
-    public static DiffView Build(SanitizeResult result, int contextLines = 2)
+    public static DiffView Build(SanitizeResult result, int contextLines = 2, string? language = null)
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentOutOfRangeException.ThrowIfNegative(contextLines);
@@ -21,8 +22,7 @@ public static class DiffViewBuilder
 
         if (result.ChangedLineNumbers.Count == 0)
         {
-            int total = result.LineCount;
-            string msg = $"--- пропущено {total} строк (изменений нет) ---";
+            string msg = FormatNoChangesMarker(result.LineCount, language);
             return new DiffView(msg, msg);
         }
 
@@ -67,7 +67,7 @@ public static class DiffViewBuilder
                     iLine++;
 
                 int skipped = iLine - skipStart;
-                string marker = $"--- пропущено {skipped} строк ---";
+                string marker = FormatSkippedLinesMarker(skipped, language);
 
                 if (hasOutput)
                 {
@@ -82,6 +82,60 @@ public static class DiffViewBuilder
         }
 
         return new DiffView(leftSb.ToString(), rightSb.ToString());
+    }
+
+    /// <summary>
+    /// Форматирует разделитель пропущенных строк для режима «Только отличия».
+    /// </summary>
+    public static string FormatSkippedLinesMarker(int skippedCount, string? language = null)
+    {
+        if (CoreLocalization.IsEnglish(language))
+        {
+            return skippedCount == 1
+                ? "--- 1 line skipped ---"
+                : $"--- {skippedCount} lines skipped ---";
+        }
+
+        return $"--- пропущено {skippedCount} строк ---";
+    }
+
+    /// <summary>
+    /// Форматирует сообщение-разделитель, когда в тексте не найдено изменений.
+    /// </summary>
+    public static string FormatNoChangesMarker(int totalLines, string? language = null)
+    {
+        if (CoreLocalization.IsEnglish(language))
+        {
+            return totalLines == 1
+                ? "--- 1 line skipped (no changes) ---"
+                : $"--- {totalLines} lines skipped (no changes) ---";
+        }
+
+        return $"--- пропущено {totalLines} строк (изменений нет) ---";
+    }
+
+    /// <summary>
+    /// Проверяет, является ли строка разделителем пропущенных строк (на русском или английском).
+    /// </summary>
+    public static bool IsSkippedLinesMarker(ReadOnlySpan<char> line)
+    {
+        if (!line.StartsWith("--- ", StringComparison.Ordinal) || !line.EndsWith(" ---", StringComparison.Ordinal))
+            return false;
+
+        if (line.StartsWith("--- пропущено ", StringComparison.Ordinal))
+            return true;
+
+        ReadOnlySpan<char> inner = line[4..^4];
+        int digitCount = 0;
+        while (digitCount < inner.Length && char.IsAsciiDigit(inner[digitCount]))
+            digitCount++;
+
+        if (digitCount == 0)
+            return false;
+
+        ReadOnlySpan<char> rest = inner[digitCount..];
+        return rest.StartsWith(" line skipped", StringComparison.Ordinal)
+            || rest.StartsWith(" lines skipped", StringComparison.Ordinal);
     }
 
     private static string[] SplitLinesPreserveContent(string text) =>

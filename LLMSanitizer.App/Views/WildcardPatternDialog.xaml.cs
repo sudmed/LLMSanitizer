@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
+using LLMSanitizer.App.Localization;
 using LLMSanitizer.Core.Engine;
 using LLMSanitizer.Core.Models;
 
@@ -49,6 +50,8 @@ public partial class WildcardPatternDialog : Window
 
         OriginalValueText.Text = originalValue;
         OriginalValueText.ToolTip = originalValue;
+        SecretMatchCountText.Text = LocalizationService.Format("Loc.Wildcard.SecretMatchesFmt", 0);
+        TextMatchCountText.Text = LocalizationService.Format("Loc.Wildcard.TextMatchesFmt", 0);
 
         PopulateQuickSuggestions(suggestions);
 
@@ -132,8 +135,8 @@ public partial class WildcardPatternDialog : Window
         {
             _debounceTimer.Stop();
             CancelActiveCount();
-            SecretMatchCountText.Text = "Совпадает найденных секретов (Белый список / Исключить): 0";
-            TextMatchCountText.Text = "Вхождений в тексте (Чёрный список / Скрыть): 0";
+            SecretMatchCountText.Text = LocalizationService.Format("Loc.Wildcard.SecretMatchesFmt", 0);
+            TextMatchCountText.Text = LocalizationService.Format("Loc.Wildcard.TextMatchesFmt", 0);
             return;
         }
 
@@ -188,8 +191,8 @@ public partial class WildcardPatternDialog : Window
             if (_isClosing || cts.IsCancellationRequested || myVersion != _countVersion)
                 return;
 
-            SecretMatchCountText.Text = $"Совпадает найденных секретов (Белый список / Исключить): {secretCount}";
-            TextMatchCountText.Text = $"Вхождений в тексте (Чёрный список / Скрыть): {textCount}";
+            SecretMatchCountText.Text = LocalizationService.Format("Loc.Wildcard.SecretMatchesFmt", secretCount);
+            TextMatchCountText.Text = LocalizationService.Format("Loc.Wildcard.TextMatchesFmt", textCount);
         }
         catch (OperationCanceledException)
         {

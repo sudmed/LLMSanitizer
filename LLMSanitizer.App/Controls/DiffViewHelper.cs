@@ -1,4 +1,5 @@
 using System.Text;
+using LLMSanitizer.Core.Engine;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.App.Controls;
@@ -122,7 +123,7 @@ public static class DiffViewHelper
 
         if (result.ChangedLineNumbers.Count == 0)
         {
-            string marker = $"--- пропущено {result.LineCount} строк (изменений не найдено) ---";
+            string marker = DiffViewBuilder.FormatNoChangesMarker(result.LineCount);
             return new EditorViewData
             {
                 LeftDisplayText = marker,
@@ -198,7 +199,7 @@ public static class DiffViewHelper
                     cursor++;
 
                 int skipped = cursor - skipStart;
-                string marker = $"--- пропущено {skipped} строк ---";
+                string marker = DiffViewBuilder.FormatSkippedLinesMarker(skipped);
 
                 if (displayLineNumber > 0)
                 {

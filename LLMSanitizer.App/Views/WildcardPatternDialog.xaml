@@ -1,7 +1,7 @@
 <Window x:Class="LLMSanitizer.App.Views.WildcardPatternDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Шаблон правила (*)"
+        Title="{DynamicResource Loc.Wildcard.WindowTitle}"
         Icon="pack://application:,,,/Assets/app.ico"
         Width="590"
         SizeToContent="Height"
@@ -28,7 +28,7 @@
 
         <!-- Исходное значение -->
         <StackPanel Grid.Row="0" Margin="0,0,0,10">
-            <TextBlock Text="Исходное значение:"
+            <TextBlock Text="{DynamicResource Loc.Wildcard.OriginalLabel}"
                        FontSize="11.5"
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        Margin="0,0,0,3" />
@@ -47,7 +47,7 @@
 
         <!-- Поле редактирования шаблона -->
         <StackPanel Grid.Row="1" Margin="0,0,0,8">
-            <TextBlock Text="Шаблон (используйте «*» для подстановки любых символов):"
+            <TextBlock Text="{DynamicResource Loc.Wildcard.PatternLabel}"
                        FontWeight="SemiBold"
                        Margin="0,0,0,4" />
             <TextBox x:Name="PatternBox"
@@ -56,7 +56,7 @@
                      Padding="6,5"
                      TextChanged="PatternBox_TextChanged" />
             <TextBlock x:Name="ValidationWarningText"
-                       Text="Шаблон должен содержать хотя бы один символ кроме «*»"
+                       Text="{DynamicResource Loc.Wildcard.ValidationWarning}"
                        Foreground="{DynamicResource DangerTextBrush}"
                        FontSize="11.5"
                        Margin="0,4,0,0"
@@ -65,7 +65,7 @@
 
         <!-- Быстрые варианты шаблонов -->
         <StackPanel x:Name="QuickSuggestionsContainer" Grid.Row="2" Margin="0,0,0,10">
-            <TextBlock Text="Быстрые варианты:"
+            <TextBlock Text="{DynamicResource Loc.Wildcard.QuickSuggestions}"
                        FontSize="11.5"
                        Foreground="{DynamicResource TextSecondaryBrush}"
                        Margin="0,0,0,4" />
@@ -82,11 +82,9 @@
                 Margin="0,0,0,12">
             <StackPanel>
                 <TextBlock x:Name="SecretMatchCountText"
-                           Text="Совпадает найденных секретов (Белый список / Исключить): 0"
                            FontSize="12"
                            Margin="0,0,0,3" />
                 <TextBlock x:Name="TextMatchCountText"
-                           Text="Вхождений в тексте (Чёрный список / Скрыть): 0"
                            FontSize="12"
                            Foreground="{DynamicResource TextSecondaryBrush}" />
             </StackPanel>
@@ -95,41 +93,41 @@
         <!-- 4 кнопки действий -->
         <UniformGrid Grid.Row="4" Columns="2" Rows="2" Margin="0,0,0,10">
             <Button x:Name="ExcludeSessionBtn"
-                    Content="Исключить (эта сессия)"
+                    Content="{DynamicResource Loc.Wildcard.ExcludeSession}"
                     Padding="8,6"
                     Margin="0,0,6,6"
                     Click="ExcludeSessionBtn_Click"
-                    ToolTip="Не скрывать подходящие секреты в текущей сессии (только в RAM)" />
+                    ToolTip="{DynamicResource Loc.Wildcard.ExcludeSessionTooltip}" />
             <Button x:Name="AddAllowlistBtn"
-                    Content="В Белый список (навсегда)"
+                    Content="{DynamicResource Loc.Wildcard.AddAllowlist}"
                     Padding="8,6"
                     Margin="0,0,0,6"
                     Click="AddAllowlistBtn_Click"
-                    ToolTip="Сохранить шаблон в постоянный Белый список (config.json)" />
+                    ToolTip="{DynamicResource Loc.Wildcard.AddAllowlistTooltip}" />
             <Button x:Name="MaskSessionBtn"
-                    Content="Скрыть (эта сессия)"
+                    Content="{DynamicResource Loc.Wildcard.MaskSession}"
                     Padding="8,6"
                     Margin="0,0,6,0"
                     Click="MaskSessionBtn_Click"
-                    ToolTip="Принудительно скрывать совпадения в текущей сессии (только в RAM)" />
+                    ToolTip="{DynamicResource Loc.Wildcard.MaskSessionTooltip}" />
             <Button x:Name="AddBlacklistBtn"
-                    Content="В Чёрный список (навсегда)"
+                    Content="{DynamicResource Loc.Wildcard.AddBlacklist}"
                     Style="{StaticResource AccentButtonStyle}"
                     Padding="8,6"
                     Margin="0"
                     Click="AddBlacklistBtn_Click"
-                    ToolTip="Сохранить шаблон в постоянный Чёрный список с наивысшим приоритетом (config.json)" />
+                    ToolTip="{DynamicResource Loc.Wildcard.AddBlacklistTooltip}" />
         </UniformGrid>
 
         <!-- Кнопка Отмена -->
         <DockPanel Grid.Row="5">
             <Button DockPanel.Dock="Right"
-                    Content="Отмена"
+                    Content="{DynamicResource Loc.Common.Cancel}"
                     Width="96"
                     Margin="0"
                     IsCancel="True"
                     Click="CancelBtn_Click" />
-            <TextBlock Text="«*» — любые символы (без учёта регистра); «?» — обычный символ."
+            <TextBlock Text="{DynamicResource Loc.Wildcard.FooterHint}"
                        FontSize="11"
                        VerticalAlignment="Center"
                        Foreground="{DynamicResource TextSecondaryBrush}" />

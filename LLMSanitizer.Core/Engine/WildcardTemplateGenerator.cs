@@ -1,4 +1,5 @@
 using System.Text;
+using LLMSanitizer.Core.Localization;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.Core.Engine;
@@ -23,16 +24,20 @@ public sealed class WildcardTemplateGenerator
     /// <summary>
     /// Генерирует до 5 уникальных валидных шаблонов для заданного значения и категории.
     /// </summary>
-    public static IReadOnlyList<WildcardSuggestion> Generate(string? value, SecretCategory? category = null)
+    public static IReadOnlyList<WildcardSuggestion> Generate(
+        string? value,
+        SecretCategory? category = null,
+        string? language = null)
     {
         if (string.IsNullOrWhiteSpace(value))
             return [];
 
+        bool isEn = CoreLocalization.IsEnglish(language);
         string trimmed = value.Trim();
         var suggestions = new List<WildcardSuggestion>(MaxSuggestions);
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        void TryAdd(string rawPattern, string description)
+        void TryAdd(string rawPattern, string ruDescription, string enDescription)
         {
             if (suggestions.Count >= MaxSuggestions)
                 return;
@@ -42,7 +47,7 @@ public sealed class WildcardTemplateGenerator
                 return;
 
             if (seen.Add(normalized))
-                suggestions.Add(new WildcardSuggestion(normalized, description));
+                suggestions.Add(new WildcardSuggestion(normalized, isEn ? enDescription : ruDescription));
         }
 
         bool matchedSpecific = false;
@@ -51,18 +56,18 @@ public sealed class WildcardTemplateGenerator
         if (TryParseIpv4Octets(trimmed, out string[] octets))
         {
             matchedSpecific = true;
-            TryAdd($"{octets[0]}.{octets[1]}.{octets[2]}.*", "маска последнего октета");
-            TryAdd($"{octets[0]}.{octets[1]}.*", "маска двух октетов");
+            TryAdd($"{octets[0]}.{octets[1]}.{octets[2]}.*", "маска последнего октета", "mask last octet");
+            TryAdd($"{octets[0]}.{octets[1]}.*", "маска двух октетов", "mask last two octets");
         }
         // 2. Email (например user1@corp.ru -> *@corp.ru, user*@corp.ru)
         else if (TrySplitEmail(trimmed, out string localPart, out string emailDomain))
         {
             matchedSpecific = true;
-            TryAdd($"*@{emailDomain}", "весь домен");
+            TryAdd($"*@{emailDomain}", "весь домен", "entire domain");
 
             string? emailPrefix = ExtractEmailPrefix(localPart);
             if (!string.IsNullOrEmpty(emailPrefix))
-                TryAdd($"{emailPrefix}*@{emailDomain}", "префикс + домен");
+                TryAdd($"{emailPrefix}*@{emailDomain}", "префикс + домен", "prefix + domain");
         }
         // 3. Домены / хосты (например eu123.cdn77.icu -> *.cdn77.icu, eu*.cdn77.icu, *cdn77.icu*)
         else if (category is SecretCategory.Domain or SecretCategory.Host || LooksLikeDomain(trimmed))
@@ -74,18 +79,18 @@ public sealed class WildcardTemplateGenerator
                 string parentDomain = string.Join('.', labels[1..]);
 
                 if (labels.Length >= 3)
-                    TryAdd($"*.{parentDomain}", "все поддомены");
+                    TryAdd($"*.{parentDomain}", "все поддомены", "all subdomains");
 
                 if (TryReplaceDigitsInLabel(labels[0], out string maskedLeftLabel))
-                    TryAdd($"{maskedLeftLabel}.{parentDomain}", "шаблон поддомена");
+                    TryAdd($"{maskedLeftLabel}.{parentDomain}", "шаблон поддомена", "mask digits in subdomain");
 
                 string baseDomain = labels.Length >= 3 ? parentDomain : trimmed;
-                TryAdd($"*{baseDomain}*", "содержит базовый домен");
+                TryAdd($"*{baseDomain}*", "содержит базовый домен", "contains base domain");
             }
             else if (category == SecretCategory.Host && TryReplaceDigitsInLabel(trimmed, out string maskedHost))
             {
                 matchedSpecific = true;
-                TryAdd(maskedHost, "шаблон хоста");
+                TryAdd(maskedHost, "шаблон хоста", "mask digits in hostname");
             }
         }
 
@@ -93,33 +98,33 @@ public sealed class WildcardTemplateGenerator
         if (!matchedSpecific && (trimmed.Contains('-') || trimmed.Contains('_')))
         {
             if (trimmed.Length >= 3)
-                TryAdd($"{trimmed[..^1]}*", "без последнего символа");
+                TryAdd($"{trimmed[..^1]}*", "без последнего символа", "drop last character");
 
             int firstSep = trimmed.IndexOfAny(['-', '_']);
             int lastSep = trimmed.LastIndexOfAny(['-', '_']);
 
             if (lastSep > 0 && lastSep < trimmed.Length - 1)
-                TryAdd($"{trimmed[..(lastSep + 1)]}*", "до последнего разделителя");
+                TryAdd($"{trimmed[..(lastSep + 1)]}*", "до последнего разделителя", "up to last separator");
 
             if (firstSep > 0 && firstSep < trimmed.Length - 1)
-                TryAdd($"{trimmed[..(firstSep + 1)]}*", "по первому сегменту");
+                TryAdd($"{trimmed[..(firstSep + 1)]}*", "по первому сегменту", "first segment");
 
             if (lastSep > 0 && lastSep < trimmed.Length - 1)
-                TryAdd($"*{trimmed[lastSep..]}", "по последнему сегменту");
+                TryAdd($"*{trimmed[lastSep..]}", "по последнему сегменту", "last segment");
         }
 
         // 5. Fallback / дополнение до 4–5 вариантов
         if (trimmed.Length >= 3)
-            TryAdd($"{trimmed[..^1]}*", "без последнего символа");
+            TryAdd($"{trimmed[..^1]}*", "без последнего символа", "drop last character");
 
         if (trimmed.Length >= 6)
         {
             int half = trimmed.Length / 2;
-            TryAdd($"{trimmed[..half]}*", "первая половина");
-            TryAdd($"*{trimmed[half..]}", "вторая половина");
+            TryAdd($"{trimmed[..half]}*", "первая половина", "first half");
+            TryAdd($"*{trimmed[half..]}", "вторая половина", "second half");
         }
 
-        TryAdd($"*{trimmed}*", "содержит подстроку");
+        TryAdd($"*{trimmed}*", "содержит подстроку", "contains substring");
 
         return suggestions;
     }

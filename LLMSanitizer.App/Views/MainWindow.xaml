@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:avalonEdit="http://icsharpcode.net/sharpdevelop/avalonedit"
         xmlns:views="clr-namespace:LLMSanitizer.App.Views"
-        Title="LLMSanitizer — Локальная санитизация логов и конфигов (100% Офлайн)"
+        Title="{DynamicResource Loc.Main.WindowTitle}"
         Icon="pack://application:,,,/Assets/app.ico"
         Width="1240" Height="780"
         MinWidth="860" MinHeight="540"
@@ -38,36 +38,36 @@
                 Padding="6,4">
             <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Right"
-                        Content="Выход"
+                        Content="{DynamicResource Loc.Common.Exit}"
                         Margin="6,0,0,0"
                         Click="ExitAppBtn_Click"
-                        ToolTip="Полностью завершить работу программы (крестик окна сворачивает приложение в системный трей)" />
+                        ToolTip="{DynamicResource Loc.Main.ExitTooltip}" />
 
                 <WrapPanel VerticalAlignment="Center">
                     <Button x:Name="PasteBtn"
-                            Content="Вставить"
+                            Content="{DynamicResource Loc.Common.Paste}"
                             Click="PasteBtn_Click"
                             FontWeight="SemiBold"
-                            ToolTip="Вставить текст из буфера обмена в левую панель и сразу запустить очистку" />
+                            ToolTip="{DynamicResource Loc.Main.PasteTooltip}" />
                     <Button x:Name="OpenFileBtn"
-                            Content="Открыть файл..."
+                            Content="{DynamicResource Loc.Main.OpenFile}"
                             Click="OpenFileBtn_Click"
-                            ToolTip="Открыть лог или файл конфигурации с диска (автоопределение UTF-8 и Windows-1251)" />
+                            ToolTip="{DynamicResource Loc.Main.OpenFileTooltip}" />
                     <Button x:Name="ClearBtn"
-                            Content="Очистить"
+                            Content="{DynamicResource Loc.Common.Clear}"
                             Click="ClearBtn_Click"
-                            ToolTip="Очистить обе текстовые панели и сбросить сессионную таблицу замен в памяти" />
+                            ToolTip="{DynamicResource Loc.Main.ClearTooltip}" />
 
                     <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrushPrimary}" Margin="6,0,10,0" />
 
                     <Button x:Name="PrevMatchBtn"
-                            Content="▲ Пред."
+                            Content="{DynamicResource Loc.Main.PrevMatch}"
                             Click="PrevMatchBtn_Click"
-                            ToolTip="Перейти к предыдущей найденной замене в документе" />
+                            ToolTip="{DynamicResource Loc.Main.PrevMatchTooltip}" />
                     <Button x:Name="NextMatchBtn"
-                            Content="▼ След."
+                            Content="{DynamicResource Loc.Main.NextMatch}"
                             Click="NextMatchBtn_Click"
-                            ToolTip="Перейти к следующей найденной замене в документе" />
+                            ToolTip="{DynamicResource Loc.Main.NextMatchTooltip}" />
                     <TextBlock x:Name="NavPositionText"
                                Text="0 / 0"
                                VerticalAlignment="Center"
@@ -76,21 +76,21 @@
                                FontFamily="Consolas" />
 
                     <ToggleButton x:Name="SearchToggleBtn"
-                                  Content="🔍 Поиск"
+                                  Content="{DynamicResource Loc.Main.SearchBtn}"
                                   Style="{StaticResource ToolbarToggleButtonStyle}"
                                   Margin="0,0,10,0"
                                   Click="SearchToggleBtn_Click"
-                                  ToolTip="Открыть / скрыть панель поиска по тексту (Ctrl+F)" />
+                                  ToolTip="{DynamicResource Loc.Main.SearchBtnTooltip}" />
 
                     <CheckBox x:Name="DiffOnlyCheck"
-                              Content="Только отличия (±2 строки)"
+                              Content="{DynamicResource Loc.Main.DiffOnly}"
                               Checked="DiffOnlyCheck_Changed"
                               Unchecked="DiffOnlyCheck_Changed"
-                              ToolTip="Показать только изменённые строки (±2 строки контекста). Кнопка «Копировать всё» всегда копирует полный текст" />
+                              ToolTip="{DynamicResource Loc.Main.DiffOnlyTooltip}" />
 
                     <Rectangle Width="1" Height="18" Fill="{DynamicResource BorderBrushPrimary}" Margin="2,0,10,0" />
 
-                    <TextBlock Text="Стиль замены:"
+                    <TextBlock Text="{DynamicResource Loc.Main.ReplacementStyleLabel}"
                                VerticalAlignment="Center"
                                Foreground="{DynamicResource TextSecondaryBrush}"
                                Margin="0,0,6,0" />
@@ -98,9 +98,9 @@
                               Width="172"
                               VerticalContentAlignment="Center"
                               SelectionChanged="ReplacementStyleCombo_SelectionChanged"
-                              ToolTip="Выбрать формат замены: наглядные теги &lt;IP_LOCAL_1&gt; или валидные RFC-фейки (10.255.0.1) для сохранения синтаксиса JSON/YAML/UCI">
-                        <ComboBoxItem Content="Плейсхолдеры (&lt;...&gt;)" />
-                        <ComboBoxItem Content="Валидный синтаксис" />
+                              ToolTip="{DynamicResource Loc.Main.ReplacementStyleTooltip}">
+                        <ComboBoxItem x:Name="StylePlaceholdersItem" Content="{DynamicResource Loc.Main.StylePlaceholders}" />
+                        <ComboBoxItem x:Name="StyleValidSyntaxItem" Content="{DynamicResource Loc.Main.StyleValidSyntax}" />
                     </ComboBox>
                 </WrapPanel>
             </DockPanel>
@@ -115,47 +115,47 @@
             <DockPanel LastChildFill="True">
                 <Button x:Name="SettingsBtn"
                         DockPanel.Dock="Right"
-                        Content="⚙ Настройки"
+                        Content="{DynamicResource Loc.Main.SettingsBtn}"
                         Margin="6,0,0,0"
                         Click="SettingsBtn_Click"
-                        ToolTip="Настройки: автозапуск с Windows, Белый и Чёрный списки, свои регулярки, пороги энтропии и РФ-документы" />
+                        ToolTip="{DynamicResource Loc.Main.SettingsBtnTooltip}" />
 
                 <WrapPanel VerticalAlignment="Center">
                     <CheckBox x:Name="FilterNetworkCheck"
-                              Content="IP/Сеть"
+                              Content="{DynamicResource Loc.Main.FilterNetwork}"
                               Checked="FilterCheck_Changed"
                               Unchecked="FilterCheck_Changed"
-                              ToolTip="IPv4 (локальные/публичные), CIDR, IPv6 и MAC-адреса (включая Cisco 00ab.cdef.1122)." />
+                              ToolTip="{DynamicResource Loc.Main.FilterNetworkTooltip}" />
                     <CheckBox x:Name="FilterTokensCheck"
-                              Content="Токены/Ключи"
+                              Content="{DynamicResource Loc.Main.FilterTokens}"
                               Checked="FilterCheck_Changed"
                               Unchecked="FilterCheck_Changed"
-                              ToolTip="API-ключи (AWS, GitHub, OpenAI, Telegram и др.), JWT, PEM-ключи, отпечатки сертификатов и ссылки с токенами." />
+                              ToolTip="{DynamicResource Loc.Main.FilterTokensTooltip}" />
                     <CheckBox x:Name="FilterPasswordsCheck"
-                              Content="Пароли"
+                              Content="{DynamicResource Loc.Main.FilterPasswords}"
                               Checked="FilterCheck_Changed"
                               Unchecked="FilterCheck_Changed"
-                              ToolTip="Пароли в парах ключ=значение (EN и RU: Пароль, Пароль ЭЦП, Ключ активации), связки login:pass / email:pass и сложные случайные пароли." />
+                              ToolTip="{DynamicResource Loc.Main.FilterPasswordsTooltip}" />
                     <CheckBox x:Name="FilterDomainsCheck"
-                              Content="Домены/URL"
+                              Content="{DynamicResource Loc.Main.FilterDomains}"
                               Checked="FilterCheck_Changed"
                               Unchecked="FilterCheck_Changed"
-                              ToolTip="Все доменные имена и внутренние хосты (кроме белого списка и имён файлов), плюс домены из search/domain." />
+                              ToolTip="{DynamicResource Loc.Main.FilterDomainsTooltip}" />
                     <CheckBox x:Name="FilterPiiCheck"
-                              Content="Email/PII"
+                              Content="{DynamicResource Loc.Main.FilterPii}"
                               Checked="FilterCheck_Changed"
                               Unchecked="FilterCheck_Changed"
-                              ToolTip="Email, телефоны, карты (алгоритм Луна), имена из путей (/home/user, C:\Users\user), поля Логин/Владелец и опц. ИНН/СНИЛС." />
+                              ToolTip="{DynamicResource Loc.Main.FilterPiiTooltip}" />
                     <CheckBox x:Name="FilterEntropyCheck"
-                              Content="Энтропия"
+                              Content="{DynamicResource Loc.Main.FilterEntropy}"
                               Checked="FilterCheck_Changed"
                               Unchecked="FilterCheck_Changed"
-                              ToolTip="Поиск неизвестных случайных строк с высокой энтропией Шеннона (hex-хэши, ID нод, нестандартные токены). Ложные срабатывания отключаются в Карте замен." />
+                              ToolTip="{DynamicResource Loc.Main.FilterEntropyTooltip}" />
                     <CheckBox x:Name="FilterCustomCheck"
-                              Content="Свои правила"
+                              Content="{DynamicResource Loc.Main.FilterCustom}"
                               Checked="FilterCheck_Changed"
                               Unchecked="FilterCheck_Changed"
-                              ToolTip="Чёрный список, пользовательские регулярные выражения из Настроек и ручные скрытия текущей сессии (через меню ПКМ)." />
+                              ToolTip="{DynamicResource Loc.Main.FilterCustomTooltip}" />
                 </WrapPanel>
             </DockPanel>
         </Border>
@@ -190,11 +190,11 @@
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right"
                                        x:Name="LeftModeHintText"
-                                       Text="Drag &amp; Drop файла | ПКМ — Белый / Чёрный список"
+                                       Text="{DynamicResource Loc.Main.BeforeModeHintDefault}"
                                        FontSize="11"
                                        VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <TextBlock Text="ИСХОДНЫЙ ТЕКСТ (ДО)"
+                            <TextBlock Text="{DynamicResource Loc.Main.BeforePanelHeader}"
                                        FontWeight="Bold"
                                        VerticalAlignment="Center" />
                         </DockPanel>
@@ -218,34 +218,34 @@
                         <avalonEdit:TextEditor.ContextMenu>
                             <ContextMenu x:Name="LeftEditorMenu">
                                 <MenuItem x:Name="MenuCopySelection"
-                                          Header="Копировать"
+                                          Header="{DynamicResource Loc.Common.Copy}"
                                           Click="LeftCopyMenu_Click" />
-                                <MenuItem Header="Вставить"
+                                <MenuItem Header="{DynamicResource Loc.Common.Paste}"
                                           Click="PasteBtn_Click" />
-                                <MenuItem Header="Выделить всё"
+                                <MenuItem Header="{DynamicResource Loc.Common.SelectAll}"
                                           Click="LeftSelectAllMenu_Click" />
 
                                 <Separator x:Name="MenuMaskSeparator" />
                                 <MenuItem x:Name="MenuMaskSession"
-                                          Header="Скрыть везде (эта сессия)"
+                                          Header="{DynamicResource Loc.Main.CtxMaskSession}"
                                           FontWeight="SemiBold"
                                           Click="MenuMaskSession_Click" />
                                 <MenuItem x:Name="MenuAddToBlacklist"
-                                          Header="Добавить в Чёрный список (всегда скрывать)"
+                                          Header="{DynamicResource Loc.Main.CtxAddBlacklist}"
                                           FontWeight="SemiBold"
                                           Click="MenuAddToBlacklist_Click" />
 
                                 <Separator x:Name="MenuExcludeSeparator" />
                                 <MenuItem x:Name="MenuExcludeSession"
-                                          Header="Исключить (эта сессия)"
+                                          Header="{DynamicResource Loc.Main.CtxExcludeSession}"
                                           Click="MenuExcludeSession_Click" />
                                 <MenuItem x:Name="MenuAddToAllowlist"
-                                          Header="Добавить в Белый список (никогда не скрывать)"
+                                          Header="{DynamicResource Loc.Main.CtxAddAllowlist}"
                                           Click="MenuAddToAllowlist_Click" />
 
                                 <Separator x:Name="MenuTemplateSeparator" />
                                 <MenuItem x:Name="MenuTemplateSubmenu"
-                                          Header="По шаблону" />
+                                          Header="{DynamicResource Loc.Main.CtxByPattern}" />
                             </ContextMenu>
                         </avalonEdit:TextEditor.ContextMenu>
                     </avalonEdit:TextEditor>
@@ -272,21 +272,21 @@
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock x:Name="CopiedFeedbackText"
-                                           Text="✓ Скопировано!"
+                                           Text="{DynamicResource Loc.Common.Copied}"
                                            Foreground="{DynamicResource SuccessBrush}"
                                            FontWeight="Bold"
                                            VerticalAlignment="Center"
                                            Margin="0,0,8,0"
                                            Visibility="Collapsed" />
                                 <Button x:Name="CopyAllBtn"
-                                        Content="📋 Копировать всё"
+                                        Content="{DynamicResource Loc.Main.CopyAllBtn}"
                                         Style="{StaticResource AccentButtonStyle}"
                                         Padding="10,2"
                                         Margin="0"
                                         Click="CopyAllBtn_Click"
-                                        ToolTip="Скопировать весь очищенный текст в буфер обмена (всегда копирует полный документ)" />
+                                        ToolTip="{DynamicResource Loc.Main.CopyAllTooltip}" />
                             </StackPanel>
-                            <TextBlock Text="ОЧИЩЕННЫЙ ТЕКСТ (ПОСЛЕ)"
+                            <TextBlock Text="{DynamicResource Loc.Main.AfterPanelHeader}"
                                        FontWeight="Bold"
                                        VerticalAlignment="Center" />
                         </DockPanel>
@@ -308,32 +308,32 @@
                         <avalonEdit:TextEditor.ContextMenu>
                             <ContextMenu x:Name="RightEditorMenu">
                                 <MenuItem x:Name="RightMenuCopySelection"
-                                          Header="Копировать"
+                                          Header="{DynamicResource Loc.Common.Copy}"
                                           Click="RightCopyMenu_Click" />
-                                <MenuItem Header="Выделить всё"
+                                <MenuItem Header="{DynamicResource Loc.Common.SelectAll}"
                                           Click="RightSelectAllMenu_Click" />
 
                                 <Separator x:Name="RightMenuMaskSeparator" />
                                 <MenuItem x:Name="RightMenuMaskSession"
-                                          Header="Скрыть везде (эта сессия)"
+                                          Header="{DynamicResource Loc.Main.CtxMaskSession}"
                                           FontWeight="SemiBold"
                                           Click="MenuMaskSession_Click" />
                                 <MenuItem x:Name="RightMenuAddToBlacklist"
-                                          Header="Добавить в Чёрный список (всегда скрывать)"
+                                          Header="{DynamicResource Loc.Main.CtxAddBlacklist}"
                                           FontWeight="SemiBold"
                                           Click="MenuAddToBlacklist_Click" />
 
                                 <Separator x:Name="RightMenuExcludeSeparator" />
                                 <MenuItem x:Name="RightMenuExcludeSession"
-                                          Header="Исключить (эта сессия)"
+                                          Header="{DynamicResource Loc.Main.CtxExcludeSession}"
                                           Click="MenuExcludeSession_Click" />
                                 <MenuItem x:Name="RightMenuAddToAllowlist"
-                                          Header="Добавить в Белый список (никогда не скрывать)"
+                                          Header="{DynamicResource Loc.Main.CtxAddAllowlist}"
                                           Click="MenuAddToAllowlist_Click" />
 
                                 <Separator x:Name="RightMenuTemplateSeparator" />
                                 <MenuItem x:Name="RightMenuTemplateSubmenu"
-                                          Header="По шаблону" />
+                                          Header="{DynamicResource Loc.Main.CtxByPattern}" />
                             </ContextMenu>
                         </avalonEdit:TextEditor.ContextMenu>
                     </avalonEdit:TextEditor>
@@ -363,7 +363,6 @@
                           Foreground="{DynamicResource TextPrimaryBrush}">
                     <Expander.Header>
                         <TextBlock x:Name="VaultHeaderText"
-                                   Text="Карта замен (уникальных: 0 / всего замен: 0)"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center"
                                    Margin="0,2,0,2" />
@@ -383,16 +382,16 @@
                               ContextMenuOpening="VaultGrid_ContextMenuOpening">
                         <DataGrid.ContextMenu>
                             <ContextMenu>
-                                <MenuItem Header="Перейти к первому вхождению" Click="VaultGotoFirstMenu_Click" />
-                                <MenuItem Header="Добавить в Белый список (никогда не скрывать)" Click="VaultAddAllowlistMenu_Click" />
-                                <MenuItem Header="Скопировать оригинал" Click="VaultCopyOriginalMenu_Click" />
+                                <MenuItem Header="{DynamicResource Loc.Main.VaultGotoFirst}" Click="VaultGotoFirstMenu_Click" />
+                                <MenuItem Header="{DynamicResource Loc.Main.CtxAddAllowlist}" Click="VaultAddAllowlistMenu_Click" />
+                                <MenuItem Header="{DynamicResource Loc.Main.VaultCopyOriginal}" Click="VaultCopyOriginalMenu_Click" />
                                 <Separator />
-                                <MenuItem x:Name="VaultTemplateSubmenu" Header="По шаблону" />
+                                <MenuItem x:Name="VaultTemplateSubmenu" Header="{DynamicResource Loc.Main.CtxByPattern}" />
                             </ContextMenu>
                         </DataGrid.ContextMenu>
 
                         <DataGrid.Columns>
-                            <DataGridTemplateColumn Header="Вкл" Width="44">
+                            <DataGridTemplateColumn x:Name="VaultColEnabled" Width="44">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <CheckBox IsChecked="{Binding IsEnabled, Mode=OneWay}"
@@ -400,12 +399,12 @@
                                                   HorizontalAlignment="Center"
                                                   VerticalAlignment="Center"
                                                   Margin="0"
-                                                  ToolTip="Снимите галочку, чтобы не маскировать это конкретное значение в текущей сессии" />
+                                                  ToolTip="{DynamicResource Loc.Main.VaultColEnabledTooltip}" />
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTemplateColumn Header="Категория" Width="135" IsReadOnly="True">
+                            <DataGridTemplateColumn x:Name="VaultColCategory" Width="150" IsReadOnly="True">
                                 <DataGridTemplateColumn.CellTemplate>
                                     <DataTemplate>
                                         <Border Background="{Binding BadgeBackground}"
@@ -422,17 +421,17 @@
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
 
-                            <DataGridTextColumn Header="Оригинал"
+                            <DataGridTextColumn x:Name="VaultColOriginal"
                                                 Binding="{Binding DisplayOriginal}"
                                                 Width="*"
                                                 IsReadOnly="True" />
 
-                            <DataGridTextColumn Header="Замена"
+                            <DataGridTextColumn x:Name="VaultColReplaced"
                                                 Binding="{Binding ReplacedValue}"
                                                 Width="250"
                                                 IsReadOnly="True" />
 
-                            <DataGridTextColumn Header="Кол-во"
+                            <DataGridTextColumn x:Name="VaultColCount"
                                                 Binding="{Binding Count}"
                                                 Width="70"
                                                 IsReadOnly="True" />
@@ -442,13 +441,13 @@
 
                 <!-- Кнопка «Восстановить ответ ИИ» справа в полосе заголовка Expander -->
                 <Button x:Name="RestoreAiBtn"
-                        Content="↺ Восстановить ответ ИИ"
+                        Content="{DynamicResource Loc.Main.RestoreAiBtn}"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Top"
                         Margin="0,2,8,0"
                         Padding="8,1"
                         Click="RestoreAiBtn_Click"
-                        ToolTip="Открыть диалог обратной подстановки реальных адресов, доменов и ссылок в ответ от ИИ" />
+                        ToolTip="{DynamicResource Loc.Main.RestoreAiTooltip}" />
             </Grid>
         </Border>
 
@@ -461,22 +460,21 @@
             <DockPanel LastChildFill="True">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                     <CheckBox x:Name="TopmostCheck"
-                              Content="Поверх всех окон"
+                              Content="{DynamicResource Loc.Main.TopmostCheck}"
                               Margin="0,0,10,0"
                               Checked="TopmostCheck_Changed"
                               Unchecked="TopmostCheck_Changed"
-                              ToolTip="Закрепить окно LLMSanitizer поверх остальных окон Windows" />
+                              ToolTip="{DynamicResource Loc.Main.TopmostTooltip}" />
 
                     <Button x:Name="ThemeToggleBtn"
-                            Content="☀ Светлая"
+                            Content="{DynamicResource Loc.Main.ThemeLight}"
                             Padding="7,1"
                             Margin="0"
                             Click="ThemeToggleBtn_Click"
-                            ToolTip="Переключить Светлую и Тёмную тему оформления" />
+                            ToolTip="{DynamicResource Loc.Main.ThemeToggleTooltip}" />
                 </StackPanel>
 
                 <TextBlock x:Name="StatsStatusText"
-                           Text="Строк: 0  |  Замен: 0 уник. / 0 всего  |  Время: 0.0 мс  |  Кодировка: UTF-8"
                            VerticalAlignment="Center"
                            FontFamily="Consolas"
                            FontSize="11.5"

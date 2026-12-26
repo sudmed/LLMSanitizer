@@ -1,3 +1,5 @@
+using LLMSanitizer.Core.Localization;
+
 namespace LLMSanitizer.Core.Models;
 
 /// <summary>
@@ -65,27 +67,55 @@ public static class SecretCategoryExtensions
     /// <summary>
     /// Возвращает локализованное название категории для таблицы «Карта замен».
     /// </summary>
-    public static string GetDisplayName(this SecretCategory category) => category switch
+    public static string GetDisplayName(this SecretCategory category, string? language = null)
     {
-        SecretCategory.IpLocal => "IP (лок.)",
-        SecretCategory.IpPublic => "IP (публ.)",
-        SecretCategory.IpV6 => "IPv6",
-        SecretCategory.Mac => "MAC",
-        SecretCategory.Token => "Токен/Ключ",
-        SecretCategory.SecretUrl => "Секретный URL",
-        SecretCategory.Password => "Пароль/Креды",
-        SecretCategory.Domain => "Домен",
-        SecretCategory.Host => "Хост",
-        SecretCategory.User => "Пользователь",
-        SecretCategory.Email => "Email",
-        SecretCategory.Phone => "Телефон",
-        SecretCategory.BankCard => "Банк. карта",
-        SecretCategory.Inn => "ИНН",
-        SecretCategory.Snils => "СНИЛС",
-        SecretCategory.Hash => "Энтропия/Хэш",
-        SecretCategory.Custom => "Своё правило",
-        _ => "Секрет"
-    };
+        if (CoreLocalization.IsEnglish(language))
+        {
+            return category switch
+            {
+                SecretCategory.IpLocal => "Local IP",
+                SecretCategory.IpPublic => "Public IP",
+                SecretCategory.IpV6 => "IPv6",
+                SecretCategory.Mac => "MAC Address",
+                SecretCategory.Token => "Token / Key",
+                SecretCategory.SecretUrl => "Secret URL",
+                SecretCategory.Password => "Password / Creds",
+                SecretCategory.Domain => "Domain",
+                SecretCategory.Host => "Hostname",
+                SecretCategory.User => "Username",
+                SecretCategory.Email => "Email",
+                SecretCategory.Phone => "Phone",
+                SecretCategory.BankCard => "Bank Card",
+                SecretCategory.Inn => "Tax ID (INN)",
+                SecretCategory.Snils => "SNILS",
+                SecretCategory.Hash => "Hash / High Entropy",
+                SecretCategory.Custom => "Custom Rule",
+                _ => "Secret"
+            };
+        }
+
+        return category switch
+        {
+            SecretCategory.IpLocal => "IP (лок.)",
+            SecretCategory.IpPublic => "IP (публ.)",
+            SecretCategory.IpV6 => "IPv6",
+            SecretCategory.Mac => "MAC",
+            SecretCategory.Token => "Токен/Ключ",
+            SecretCategory.SecretUrl => "Секретный URL",
+            SecretCategory.Password => "Пароль/Креды",
+            SecretCategory.Domain => "Домен",
+            SecretCategory.Host => "Хост",
+            SecretCategory.User => "Пользователь",
+            SecretCategory.Email => "Email",
+            SecretCategory.Phone => "Телефон",
+            SecretCategory.BankCard => "Банк. карта",
+            SecretCategory.Inn => "ИНН",
+            SecretCategory.Snils => "СНИЛС",
+            SecretCategory.Hash => "Энтропия/Хэш",
+            SecretCategory.Custom => "Своё правило",
+            _ => "Секрет"
+        };
+    }
 
     /// <summary>
     /// Возвращает группу подсветки для правой панели редактора.

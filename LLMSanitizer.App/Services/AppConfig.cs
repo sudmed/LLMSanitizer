@@ -10,6 +10,7 @@ namespace LLMSanitizer.App.Services;
 public sealed class AppConfig
 {
     // Внешний вид и окно
+    public string? Language { get; set; }
     public bool IsDarkTheme { get; set; } = true;
     public double EditorFontSize { get; set; } = 10.0;
     public double WindowWidth { get; set; } = 1240.0;
