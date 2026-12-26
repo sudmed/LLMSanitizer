@@ -1,0 +1,132 @@
+<UserControl x:Class="LLMSanitizer.App.Controls.SearchPanelControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource TextPrimaryBrush}"
+             PreviewKeyDown="SearchPanel_PreviewKeyDown">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" LastChildFill="True">
+            <!-- Правая группа управления окном поиска (Открепить/Закрепить и Закрыть) -->
+            <StackPanel DockPanel.Dock="Right"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Margin="8,0,0,0">
+                <Button x:Name="DetachToggleBtn"
+                        Content="↗ Открепить"
+                        Padding="7,2"
+                        Margin="0,0,4,0"
+                        Click="DetachToggleBtn_Click"
+                        ToolTip="Открепить панель поиска в плавающее окно поверх главного окна" />
+                <Button x:Name="CloseBtn"
+                        Content="✕"
+                        Padding="8,2"
+                        Margin="0"
+                        Click="CloseBtn_Click"
+                        ToolTip="Закрыть поиск и убрать подсветку совпадений (Esc)" />
+            </StackPanel>
+
+            <!-- Основная область: запрос, навигация, счётчик, область, опции -->
+            <WrapPanel VerticalAlignment="Center" Orientation="Horizontal">
+                <TextBlock Text="Поиск:"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           Margin="0,2,6,2" />
+
+                <TextBox x:Name="QueryBox"
+                         Width="220"
+                         FontFamily="Consolas"
+                         VerticalContentAlignment="Center"
+                         Margin="0,2,4,2"
+                         TextChanged="QueryBox_TextChanged"
+                         ToolTip="Введите текст или регулярное выражение (Enter — далее, Shift+Enter — ранее, Esc — закрыть)" />
+
+                <Button x:Name="PrevBtn"
+                        Content="↑"
+                        Padding="8,2"
+                        Margin="0,2,3,2"
+                        Click="PrevBtn_Click"
+                        ToolTip="Найти ранее (Shift+Enter)" />
+                <Button x:Name="NextBtn"
+                        Content="↓"
+                        Padding="8,2"
+                        Margin="0,2,8,2"
+                        Click="NextBtn_Click"
+                        ToolTip="Найти далее (Enter)" />
+
+                <TextBlock x:Name="CounterText"
+                           Text="0 совпадений"
+                           MinWidth="92"
+                           VerticalAlignment="Center"
+                           FontFamily="Consolas"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextSecondaryBrush}"
+                           Margin="0,2,10,2" />
+
+                <!-- Область поиска: ДО / ПОСЛЕ / Обе панели -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,10,2">
+                    <RadioButton x:Name="ScopeLeftRadio"
+                                 Content="ДО"
+                                 GroupName="SearchPanelScopeGroup"
+                                 Margin="0,0,8,0"
+                                 Checked="ScopeRadio_Checked"
+                                 ToolTip="Искать только в левой панели (исходный текст ДО)" />
+                    <RadioButton x:Name="ScopeRightRadio"
+                                 Content="ПОСЛЕ"
+                                 GroupName="SearchPanelScopeGroup"
+                                 Margin="0,0,8,0"
+                                 Checked="ScopeRadio_Checked"
+                                 ToolTip="Искать только в правой панели (очищенный текст ПОСЛЕ)" />
+                    <RadioButton x:Name="ScopeBothRadio"
+                                 Content="Обе панели"
+                                 GroupName="SearchPanelScopeGroup"
+                                 Margin="0"
+                                 Checked="ScopeRadio_Checked"
+                                 ToolTip="Искать одновременно в обеих панелях" />
+                </StackPanel>
+
+                <!-- Опции Notepad++ -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,2">
+                    <CheckBox x:Name="MatchCaseCheck"
+                              Content="Регистр"
+                              Margin="0,0,10,0"
+                              Checked="OptionCheck_Changed"
+                              Unchecked="OptionCheck_Changed"
+                              ToolTip="Учитывать регистр прописных и строчных букв" />
+                    <CheckBox x:Name="WholeWordCheck"
+                              Content="Целые слова"
+                              Margin="0,0,10,0"
+                              Checked="OptionCheck_Changed"
+                              Unchecked="OptionCheck_Changed"
+                              ToolTip="Искать только целые слова" />
+                    <CheckBox x:Name="UseRegexCheck"
+                              Content="Regex"
+                              Margin="0,0,10,0"
+                              Checked="OptionCheck_Changed"
+                              Unchecked="OptionCheck_Changed"
+                              ToolTip="Регулярные выражения (.NET Regex, защита от зависаний — таймаут 200 мс)" />
+                    <CheckBox x:Name="WrapAroundCheck"
+                              Content="Зациклить"
+                              IsChecked="True"
+                              Margin="0"
+                              Checked="OptionCheck_Changed"
+                              Unchecked="OptionCheck_Changed"
+                              ToolTip="Переходить к началу/концу документа при достижении границы" />
+                </StackPanel>
+            </WrapPanel>
+        </DockPanel>
+
+        <!-- Сообщение об ошибке регулярного выражения -->
+        <TextBlock x:Name="RegexErrorText"
+                   Grid.Row="1"
+                   Foreground="{DynamicResource DangerTextBrush}"
+                   FontSize="11.5"
+                   Margin="0,4,0,0"
+                   TextTrimming="CharacterEllipsis"
+                   Visibility="Collapsed" />
+    </Grid>
+</UserControl>

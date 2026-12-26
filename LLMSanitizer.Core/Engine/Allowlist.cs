@@ -35,11 +35,15 @@ public sealed class Allowlist
 
     private readonly HashSet<string> _exactSet;
     private readonly List<string> _domainSuffixes;
+    private readonly List<string> _wildcardPatterns;
+
+    public IReadOnlyList<string> WildcardPatterns => _wildcardPatterns;
 
     public Allowlist(IEnumerable<string>? items = null)
     {
         _exactSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _domainSuffixes = [];
+        _wildcardPatterns = [];
 
         foreach (string raw in items ?? DefaultEntries)
         {
@@ -47,6 +51,20 @@ public sealed class Allowlist
                 continue;
 
             string trimmed = raw.Trim();
+
+            // Шаблоны с «*» храним отдельно, чтобы не ломать точные совпадения, доменные суффиксы и UrlSafetyHelper
+            if (WildcardMatcher.HasWildcard(trimmed))
+            {
+                string normalized = WildcardMatcher.NormalizePattern(trimmed);
+                if (WildcardMatcher.IsValidPattern(normalized) &&
+                    !_wildcardPatterns.Contains(normalized, StringComparer.OrdinalIgnoreCase))
+                {
+                    _wildcardPatterns.Add(normalized);
+                }
+
+                continue;
+            }
+
             _exactSet.Add(trimmed);
 
             if (LooksLikeDomain(trimmed))
@@ -70,6 +88,24 @@ public sealed class Allowlist
             return true;
 
         return _exactSet.Contains(value.Trim());
+    }
+
+    /// <summary>
+    /// Проверяет совпадение значения секрета с любым wildcard-шаблоном Белого списка (без учёта регистра).
+    /// </summary>
+    public bool IsAllowedByWildcard(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || _wildcardPatterns.Count == 0)
+            return false;
+
+        ReadOnlySpan<char> valueSpan = value.AsSpan();
+        for (int i = 0; i < _wildcardPatterns.Count; i++)
+        {
+            if (WildcardMatcher.IsMatch(valueSpan, _wildcardPatterns[i].AsSpan()))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

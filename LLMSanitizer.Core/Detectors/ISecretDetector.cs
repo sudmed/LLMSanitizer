@@ -13,6 +13,7 @@ public sealed class DetectionContext
     public required Allowlist Allowlist { get; init; }
     public required SessionVault Vault { get; init; }
     public required IReadOnlyList<(int Start, int End)> SafeAllowlistedUrlSpans { get; init; }
+    public IReadOnlyList<string> AllowlistWildcards { get; init; } = [];
     public required CancellationToken CancellationToken { get; init; }
 
     /// <summary>
@@ -56,6 +57,16 @@ public sealed class DetectionContext
 
         if (Options.SessionExcludedValues.Contains(value))
             return true;
+
+        if (AllowlistWildcards.Count > 0)
+        {
+            ReadOnlySpan<char> valueSpan = value.AsSpan();
+            for (int i = 0; i < AllowlistWildcards.Count; i++)
+            {
+                if (WildcardMatcher.IsMatch(valueSpan, AllowlistWildcards[i].AsSpan()))
+                    return true;
+            }
+        }
 
         return false;
     }
