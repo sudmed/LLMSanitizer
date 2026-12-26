@@ -27,9 +27,9 @@
 ### Total Commander–Style Interface
 - **Side-by-side BEFORE / AFTER panes** with line numbers, synchronized scrolling, and color-coded highlights.
 - **Diff-only mode:** Hides unchanged lines so you can review huge logs quickly. **Copy All** always copies the full sanitized text.
-- **Built-in text search (`Search`):** Collapsible search bar with match highlighting, prev/next navigation, case-sensitivity toggle, and scope selection (left, right, or both panes).
-- **Replacement Map:** Collapsible table at the bottom listing every detected secret. Turn off any false positive with a single checkbox.
-- **Right-click Allowlist & Blacklist:** Select any text in the left pane → right-click → add it to the **Allowlist** (never mask) or **Blacklist** (always mask) for the current session or permanently. Both lists can also be managed in Settings.
+- **Notepad++–style text search (`Ctrl+F`):** Local `Ctrl+F` shortcut automatically fills in the selected text and selects the active **BEFORE** or **AFTER** pane. Supports Match Case, Whole Words, Regular Expressions (with ReDoS-safe 200 ms timeout and live syntax validation), Wrap Around, scope switching (`BEFORE`, `AFTER`, or `Both panes`), live match counter (`3 of 15`), `Enter` / `Shift+Enter` / `Esc` navigation, and a **detachable floating search window (`↗` / `↙`)** that stays above the main app window without covering other programs.
+- **Replacement Map:** Collapsible table at the bottom listing every detected secret. Turn off any false positive with a single checkbox, or right-click a row to create wildcard rules.
+- **Right-click Allowlist, Blacklist & Wildcard Templates (`*`):** Right-click any selected text — or right-click directly on a detected secret/placeholder **without selecting** — in **both BEFORE and AFTER panes** (in Full and Diff-only modes) to add exact values or open **By template ▸** (also available in the Replacement Map). Up to 5 smart `*` templates are suggested automatically (for UUIDs/tokens, domains like `*.example.net` / `eu*.example.net`, IPv4 subnets `10.20.30.*`, and emails `*@corp.ru`), opening a compact dialog with live match counters for session or permanent Allowlist/Blacklist rules. Both lists can also be edited in Settings.
 - **Everyday conveniences:** Drag & Drop files (auto-detects UTF-8 and Windows-1251), Light and Dark themes, tooltips on buttons and filters, and background system tray mode (closing with `[X]` hides the window to the tray; the tray menu lets you sanitize the clipboard or restore an AI reply in one click).
 
 ### What It Detects and Masks
@@ -39,7 +39,7 @@
 - **Tokens, keys & proxy links:** PEM private keys, JWTs, AWS / GitHub / GitLab / OpenAI / Telegram / Stripe / Slack tokens, certificate thumbprints, subscription URLs with tokens, and proxy URIs (`vless://`, `hysteria2://`, `trojan://`, `ss://` — masks the UUID/token and server while keeping query parameters intact).
 - **Personal data (PII):** Emails, phone numbers, usernames in home paths (`/home/ivanov`, `C:\Users\ivanov`), bank card numbers (validated by Luhn checksum and card network prefix), plus optional Russian INN and SNILS detectors (can be enabled in Settings).
 - **Entropy (optional toggle):** Catches random high-entropy hashes and non-standard tokens that don't match fixed patterns. Off by default; enable whenever needed.
-- **Custom rules:** Add your own regular expressions and internal domains in Settings.
+- **Custom rules & wildcards (`*`):** Add your own regular expressions and internal domains in Settings, or use `*` wildcard patterns in both the Allowlist and Blacklist (`?` is treated as a literal character so URLs work safely).
 
 ### Two Replacement Styles & AI Reply Restore
 - **Placeholders:** `<IP_LOCAL_1>`, `<DOMAIN_1>`, `<PASSWORD_1>`, `<TOKEN_1>`.
