@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 using LLMSanitizer.App.Controls;
 using LLMSanitizer.App.Services;
+using LLMSanitizer.Core.Engine;
 using LLMSanitizer.Core.Models;
 using Microsoft.Win32;
 
@@ -70,23 +71,25 @@ public sealed class VaultRowViewModel : INotifyPropertyChanged
 /// </summary>
 public partial class MainWindow : Window
 {
-    private const long ScrollEchoSuppressionMs = 150;
-    private const int MaxSearchMatchesPerPane = 20_000;
+    public static readonly RoutedCommand OpenSearchCommand = new(nameof(OpenSearchCommand), typeof(MainWindow));
 
-    private readonly record struct SearchHit(bool IsRightPanel, int LineNumber, int Start, int Length);
+    private const long ScrollEchoSuppressionMs = 150;
+    private const int MaxCtrlFSelectionLength = 256;
 
     private readonly App _app;
     private readonly SanitizerColorizer _leftColorizer;
     private readonly SanitizerColorizer _rightColorizer;
     private readonly SearchHighlightTransformer _leftSearchHighlighter;
     private readonly SearchHighlightTransformer _rightSearchHighlighter;
+    private readonly SearchController _searchController;
+    private readonly SearchPanelControl _searchPanel;
     private readonly DispatcherTimer _debounceTimer;
     private readonly ObservableCollection<VaultRowViewModel> _vaultRows = [];
 
-    private readonly List<SearchHit> _searchHits = [];
-    private List<SearchMatchSpan> _leftSearchSpans = [];
-    private List<SearchMatchSpan> _rightSearchSpans = [];
-    private int _currentSearchHitIndex = -1;
+    private FloatingSearchWindow? _floatingSearchWindow;
+    private double? _floatingSearchLeft;
+    private double? _floatingSearchTop;
+    private bool _lastFocusedEditorIsRight;
 
     private ScrollViewer? _leftScroll;
     private ScrollViewer? _rightScroll;
@@ -108,6 +111,8 @@ public partial class MainWindow : Window
     private bool _isShuttingDown;
     private bool _trayHintShownOnce;
     private string _contextMenuTargetText = string.Empty;
+    private int _leftRightClickOffset = -1;
+    private int _rightRightClickOffset = -1;
 
     public MainWindow()
     {
@@ -115,6 +120,9 @@ public partial class MainWindow : Window
         _isUpdatingUi = true;
 
         InitializeComponent();
+
+        // Локальная горячая клавиша Ctrl+F (без глобальных Win32-перехватчиков)
+        CommandBindings.Add(new CommandBinding(OpenSearchCommand, (_, _) => OpenSearchFromCtrlF()));
 
         // Отключаем встроенные синие гиперссылки AvalonEdit (высокий контраст URL в тёмной теме + Zero-Network)
         LeftEditor.Options.EnableHyperlinks = false;
@@ -131,6 +139,25 @@ public partial class MainWindow : Window
         LeftEditor.TextArea.TextView.LineTransformers.Add(_leftSearchHighlighter);
         RightEditor.TextArea.TextView.LineTransformers.Add(_rightColorizer);
         RightEditor.TextArea.TextView.LineTransformers.Add(_rightSearchHighlighter);
+
+        _searchController = new SearchController(
+            LeftEditor,
+            RightEditor,
+            _leftSearchHighlighter,
+            _rightSearchHighlighter,
+            ScrollToSearchHit);
+
+        _searchPanel = new SearchPanelControl();
+        _searchPanel.AttachController(_searchController);
+        _searchPanel.SetFloatingMode(isFloating: false);
+        _searchPanel.ToggleFloatingRequested += ToggleSearchFloatingMode;
+        _searchPanel.CloseRequested += CloseSearch;
+        SearchBarBorder.Child = _searchPanel;
+
+        LeftEditor.TextArea.GotKeyboardFocus += (_, _) => _lastFocusedEditorIsRight = false;
+        RightEditor.TextArea.GotKeyboardFocus += (_, _) => _lastFocusedEditorIsRight = true;
+        LeftEditor.AddHandler(UIElement.PreviewMouseDownEvent, new MouseButtonEventHandler((_, _) => _lastFocusedEditorIsRight = false), handledEventsToo: true);
+        RightEditor.AddHandler(UIElement.PreviewMouseDownEvent, new MouseButtonEventHandler((_, _) => _lastFocusedEditorIsRight = true), handledEventsToo: true);
 
         VaultGrid.ItemsSource = _vaultRows;
 
@@ -153,6 +180,7 @@ public partial class MainWindow : Window
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
+        IsVisibleChanged += MainWindow_IsVisibleChanged;
 
         _isUpdatingUi = false;
     }
@@ -224,217 +252,240 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== ПОИСК ПО ТЕКСТУ В СТИЛЕ TOTAL COMMANDER ====================
+    // ==================== ПОИСК ПО ТЕКСТУ (CTRL+F, NOTEPAD++ STYLE, ОТКРЕПЛЯЕМОЕ ОКНО) ====================
+
+    private void OpenSearchFromCtrlF()
+    {
+        if (_isShuttingDown)
+            return;
+
+        TextEditor activeEditor = _lastFocusedEditorIsRight ? RightEditor : LeftEditor;
+        _searchController.Scope = _lastFocusedEditorIsRight ? SearchScope.Right : SearchScope.Left;
+
+        string? selectedFirstLine = ExtractCtrlFSelection(activeEditor.SelectedText);
+        bool hasNewSelection = !string.IsNullOrEmpty(selectedFirstLine);
+        if (hasNewSelection)
+            _searchController.Query = selectedFirstLine!;
+
+        _searchController.IsOpen = true;
+        SearchToggleBtn.IsChecked = true;
+        _searchPanel.SyncFromController();
+
+        if (_floatingSearchWindow is not null && _floatingSearchWindow.IsVisible)
+        {
+            _floatingSearchWindow.Activate();
+            _searchPanel.FocusQueryBox(selectAll: true);
+        }
+        else
+        {
+            EnsureSearchPanelDocked();
+            SearchBarBorder.Visibility = Visibility.Visible;
+            _searchPanel.FocusQueryBox(selectAll: true);
+        }
+
+        _searchController.RefreshMatches(scrollToActive: true, resetIndex: hasNewSelection);
+    }
 
     private void SearchToggleBtn_Click(object sender, RoutedEventArgs e)
     {
         if (SearchToggleBtn.IsChecked == true)
         {
-            SearchBarBorder.Visibility = Visibility.Visible;
-            RefreshSearchMatches(scrollToActive: true);
-            SearchQueryBox.Focus();
-            SearchQueryBox.SelectAll();
-        }
-        else
-        {
-            CloseSearchBar();
-        }
-    }
+            _searchController.IsOpen = true;
+            _searchPanel.SyncFromController();
 
-    private void SearchCloseBtn_Click(object sender, RoutedEventArgs e) => CloseSearchBar();
-
-    private void CloseSearchBar()
-    {
-        SearchToggleBtn.IsChecked = false;
-        SearchBarBorder.Visibility = Visibility.Collapsed;
-        ClearSearchHighlights();
-    }
-
-    private void SearchQueryBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        if (_isUpdatingUi || _isShuttingDown)
-            return;
-
-        _currentSearchHitIndex = 0;
-        RefreshSearchMatches(scrollToActive: true);
-    }
-
-    private void SearchQueryBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            NavigateSearchHit(delta: +1);
-        }
-    }
-
-    private void SearchPrevBtn_Click(object sender, RoutedEventArgs e) => NavigateSearchHit(delta: -1);
-
-    private void SearchNextBtn_Click(object sender, RoutedEventArgs e) => NavigateSearchHit(delta: +1);
-
-    private void SearchFilterOptions_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_isUpdatingUi || _isShuttingDown)
-            return;
-
-        _currentSearchHitIndex = 0;
-        RefreshSearchMatches(scrollToActive: true);
-    }
-
-    private void SearchScopeCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isUpdatingUi || _isShuttingDown || SearchBarBorder is null)
-            return;
-
-        _currentSearchHitIndex = 0;
-        RefreshSearchMatches(scrollToActive: true);
-    }
-
-    private void ClearSearchHighlights()
-    {
-        _searchHits.Clear();
-        _leftSearchSpans = [];
-        _rightSearchSpans = [];
-        _currentSearchHitIndex = -1;
-
-        _leftSearchHighlighter.Clear();
-        _rightSearchHighlighter.Clear();
-        LeftEditor.TextArea.TextView.Redraw();
-        RightEditor.TextArea.TextView.Redraw();
-
-        SearchCounterText.Text = "0 / 0";
-        SearchCounterText.Foreground = TryFindResource("TextSecondaryBrush") as Brush ?? Brushes.Gray;
-    }
-
-    private void RefreshSearchMatches(bool scrollToActive)
-    {
-        if (_isShuttingDown || SearchBarBorder.Visibility != Visibility.Visible)
-            return;
-
-        string query = SearchQueryBox.Text;
-        if (string.IsNullOrEmpty(query))
-        {
-            ClearSearchHighlights();
-            return;
-        }
-
-        StringComparison comparison = SearchCaseCheck.IsChecked == true
-            ? StringComparison.Ordinal
-            : StringComparison.OrdinalIgnoreCase;
-
-        int scopeIndex = SearchScopeCombo.SelectedIndex;
-        bool searchLeft = scopeIndex is 0 or 1;
-        bool searchRight = scopeIndex is 0 or 2;
-
-        _searchHits.Clear();
-        _leftSearchSpans = searchLeft ? CollectPaneSearchSpans(LeftEditor, query, comparison, isRightPanel: false, _searchHits) : [];
-        _rightSearchSpans = searchRight ? CollectPaneSearchSpans(RightEditor, query, comparison, isRightPanel: true, _searchHits) : [];
-
-        if (scopeIndex == 0 && _searchHits.Count > 1)
-        {
-            _searchHits.Sort(static (a, b) =>
+            if (_floatingSearchWindow is not null && _floatingSearchWindow.IsVisible)
             {
-                int lineCmp = a.LineNumber.CompareTo(b.LineNumber);
-                if (lineCmp != 0)
-                    return lineCmp;
+                _floatingSearchWindow.Activate();
+                _searchPanel.FocusQueryBox(selectAll: true);
+            }
+            else
+            {
+                EnsureSearchPanelDocked();
+                SearchBarBorder.Visibility = Visibility.Visible;
+                _searchPanel.FocusQueryBox(selectAll: true);
+            }
 
-                int panelCmp = a.IsRightPanel.CompareTo(b.IsRightPanel);
-                return panelCmp != 0 ? panelCmp : a.Start.CompareTo(b.Start);
-            });
+            _searchController.RefreshMatches(scrollToActive: true, resetIndex: false);
         }
-
-        if (_searchHits.Count == 0)
-        {
-            _currentSearchHitIndex = -1;
-            _leftSearchHighlighter.SetMatches([], -1);
-            _rightSearchHighlighter.SetMatches([], -1);
-            LeftEditor.TextArea.TextView.Redraw();
-            RightEditor.TextArea.TextView.Redraw();
-
-            SearchCounterText.Text = "0 / 0";
-            SearchCounterText.Foreground = TryFindResource("DangerTextBrush") as Brush ?? Brushes.IndianRed;
-            return;
-        }
-
-        if (_currentSearchHitIndex < 0 || _currentSearchHitIndex >= _searchHits.Count)
-            _currentSearchHitIndex = 0;
-
-        ApplyActiveSearchHitVisuals(scrollToActive);
-    }
-
-    private static List<SearchMatchSpan> CollectPaneSearchSpans(
-        TextEditor editor,
-        string query,
-        StringComparison comparison,
-        bool isRightPanel,
-        List<SearchHit> allHits)
-    {
-        var paneSpans = new List<SearchMatchSpan>();
-        string text = editor.Text;
-        if (string.IsNullOrEmpty(text) || query.Length > text.Length)
-            return paneSpans;
-
-        int pos = 0;
-        int docLen = editor.Document.TextLength;
-
-        while (pos <= text.Length - query.Length && paneSpans.Count < MaxSearchMatchesPerPane)
-        {
-            int idx = text.IndexOf(query, pos, comparison);
-            if (idx < 0)
-                break;
-
-            paneSpans.Add(new SearchMatchSpan(idx, query.Length));
-
-            int lineNum = idx <= docLen ? editor.Document.GetLineByOffset(idx).LineNumber : 1;
-            allHits.Add(new SearchHit(isRightPanel, lineNum, idx, query.Length));
-
-            pos = idx + query.Length;
-        }
-
-        return paneSpans;
-    }
-
-    private void NavigateSearchHit(int delta)
-    {
-        if (SearchBarBorder.Visibility != Visibility.Visible)
-            return;
-
-        if (_searchHits.Count == 0)
-        {
-            RefreshSearchMatches(scrollToActive: true);
-            return;
-        }
-
-        if (_currentSearchHitIndex < 0)
-            _currentSearchHitIndex = delta > 0 ? 0 : _searchHits.Count - 1;
         else
-            _currentSearchHitIndex = (_currentSearchHitIndex + delta + _searchHits.Count) % _searchHits.Count;
-
-        ApplyActiveSearchHitVisuals(scrollToActive: true);
+        {
+            CloseSearch();
+        }
     }
 
-    private void ApplyActiveSearchHitVisuals(bool scrollToActive)
+    private void ToggleSearchFloatingMode()
     {
-        if (_currentSearchHitIndex < 0 || _currentSearchHitIndex >= _searchHits.Count)
+        if (_isShuttingDown)
             return;
 
-        SearchHit active = _searchHits[_currentSearchHitIndex];
-        int leftActiveOffset = active.IsRightPanel ? -1 : active.Start;
-        int rightActiveOffset = active.IsRightPanel ? active.Start : -1;
+        if (_searchController.IsFloating)
+            DockSearchToBar();
+        else
+            DetachSearchToFloatingWindow();
+    }
 
-        _leftSearchHighlighter.SetMatches(_leftSearchSpans, leftActiveOffset);
-        _rightSearchHighlighter.SetMatches(_rightSearchSpans, rightActiveOffset);
-
-        SearchCounterText.Text = $"{_currentSearchHitIndex + 1} / {_searchHits.Count}";
-        SearchCounterText.Foreground = TryFindResource("TextPrimaryBrush") as Brush ?? Brushes.White;
-
-        LeftEditor.TextArea.TextView.Redraw();
-        RightEditor.TextArea.TextView.Redraw();
-
-        if (scrollToActive)
+    private void EnsureSearchPanelDocked()
+    {
+        if (!ReferenceEquals(SearchBarBorder.Child, _searchPanel))
         {
-            ScrollToSearchHit(active);
+            _floatingSearchWindow?.DetachPanel();
+            SearchBarBorder.Child = _searchPanel;
         }
+
+        _searchController.IsFloating = false;
+        _searchPanel.SetFloatingMode(isFloating: false);
+    }
+
+    private void DetachSearchToFloatingWindow()
+    {
+        if (_isShuttingDown)
+            return;
+
+        SearchBarBorder.Child = null;
+        SearchBarBorder.Visibility = Visibility.Collapsed;
+
+        _searchController.IsFloating = true;
+        _searchPanel.SetFloatingMode(isFloating: true);
+
+        var win = new FloatingSearchWindow
+        {
+            Owner = this,
+            Icon = _app.TrayService?.WindowIconSource
+        };
+
+        if (_floatingSearchLeft.HasValue && _floatingSearchTop.HasValue)
+        {
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Left = _floatingSearchLeft.Value;
+            win.Top = _floatingSearchTop.Value;
+        }
+        else
+        {
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            double targetLeft = Left + Math.Max(40.0, ActualWidth - 590.0);
+            double targetTop = Top + 88.0;
+            win.Left = Math.Max(SystemParameters.VirtualScreenLeft + 10.0, targetLeft);
+            win.Top = Math.Max(SystemParameters.VirtualScreenTop + 10.0, targetTop);
+        }
+
+        win.LocationChanged += (_, _) =>
+        {
+            if (win.IsLoaded && !double.IsNaN(win.Left) && !double.IsNaN(win.Top))
+            {
+                _floatingSearchLeft = win.Left;
+                _floatingSearchTop = win.Top;
+            }
+        };
+
+        win.ClosedByUser += () =>
+        {
+            if (!double.IsNaN(win.Left) && !double.IsNaN(win.Top))
+            {
+                _floatingSearchLeft = win.Left;
+                _floatingSearchTop = win.Top;
+            }
+
+            _floatingSearchWindow = null;
+            _searchController.IsFloating = false;
+            _searchPanel.SetFloatingMode(isFloating: false);
+            SearchBarBorder.Child = _searchPanel;
+
+            CloseSearch();
+        };
+
+        _floatingSearchWindow = win;
+        win.AttachPanel(_searchPanel);
+        win.Show();
+        SearchToggleBtn.IsChecked = true;
+
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (!_isShuttingDown && _floatingSearchWindow is not null)
+                _searchPanel.FocusQueryBox(selectAll: true);
+        }, DispatcherPriority.Input);
+    }
+
+    private void DockSearchToBar()
+    {
+        CloseFloatingWindowProgrammatically();
+        EnsureSearchPanelDocked();
+        SearchBarBorder.Visibility = Visibility.Visible;
+        SearchToggleBtn.IsChecked = true;
+
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (!_isShuttingDown)
+                _searchPanel.FocusQueryBox(selectAll: false);
+        }, DispatcherPriority.Input);
+    }
+
+    private void CloseSearch()
+    {
+        _searchController.IsOpen = false;
+        _searchController.ClearHighlights();
+        SearchToggleBtn.IsChecked = false;
+
+        CloseFloatingWindowProgrammatically();
+        EnsureSearchPanelDocked();
+        SearchBarBorder.Visibility = Visibility.Collapsed;
+
+        if (!_isShuttingDown && IsVisible)
+        {
+            TextEditor targetEditor = _lastFocusedEditorIsRight ? RightEditor : LeftEditor;
+            targetEditor.Focus();
+            Keyboard.Focus(targetEditor.TextArea);
+        }
+    }
+
+    private void CloseFloatingWindowProgrammatically()
+    {
+        if (_floatingSearchWindow is null)
+            return;
+
+        FloatingSearchWindow win = _floatingSearchWindow;
+        _floatingSearchWindow = null;
+
+        if (!double.IsNaN(win.Left) && !double.IsNaN(win.Top))
+        {
+            _floatingSearchLeft = win.Left;
+            _floatingSearchTop = win.Top;
+        }
+
+        win.IsProgrammaticClose = true;
+        win.DetachPanel();
+        try
+        {
+            win.Close();
+        }
+        catch
+        {
+        }
+    }
+
+    private static string? ExtractCtrlFSelection(string? selectedText)
+    {
+        if (string.IsNullOrEmpty(selectedText))
+            return null;
+
+        int lineBreakIdx = selectedText.IndexOfAny(['\r', '\n']);
+        string firstLine = lineBreakIdx >= 0 ? selectedText[..lineBreakIdx] : selectedText;
+        if (string.IsNullOrEmpty(firstLine))
+            return null;
+
+        return firstLine.Length > MaxCtrlFSelectionLength
+            ? firstLine[..MaxCtrlFSelectionLength]
+            : firstLine;
+    }
+
+    private void MainWindow_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (_isShuttingDown || _floatingSearchWindow is null)
+            return;
+
+        if (IsVisible)
+            _floatingSearchWindow.Show();
+        else
+            _floatingSearchWindow.Hide();
     }
 
     private void ScrollToSearchHit(SearchHit hit)
@@ -629,6 +680,9 @@ public partial class MainWindow : Window
             _fullOriginalText = LeftEditor.Text;
             _debounceTimer.Stop();
             _debounceTimer.Start();
+
+            if (_searchController.IsOpen)
+                _searchController.ScheduleDebouncedRefresh();
         }
     }
 
@@ -720,9 +774,9 @@ public partial class MainWindow : Window
             _leftColorizer.SetSpans(viewData.LeftHighlights);
             _rightColorizer.SetSpans(viewData.RightHighlights);
 
-            if (SearchBarBorder.Visibility == Visibility.Visible)
+            if (_searchController.IsOpen)
             {
-                RefreshSearchMatches(scrollToActive: false);
+                _searchController.RefreshMatches(scrollToActive: false, resetIndex: false);
             }
 
             LeftEditor.TextArea.TextView.Redraw();
@@ -862,6 +916,8 @@ public partial class MainWindow : Window
         _copyFeedbackVersion++;
 
         _debounceTimer.Stop();
+        _searchController.StopTimers();
+        CloseFloatingWindowProgrammatically();
 
         if (_sanitizeCts is not null)
         {
@@ -884,6 +940,7 @@ public partial class MainWindow : Window
             _rightScroll.ScrollChanged -= RightScroll_ScrollChanged;
 
         LeftEditor.TextChanged -= LeftEditor_TextChanged;
+        IsVisibleChanged -= MainWindow_IsVisibleChanged;
         _app.ThemeChanged -= OnAppThemeChanged;
         _app.TrayClipboardSanitized -= OnTrayClipboardSanitized;
 
@@ -958,9 +1015,9 @@ public partial class MainWindow : Window
             _leftColorizer.SetSpans([]);
             _rightColorizer.SetSpans([]);
 
-            if (SearchBarBorder.Visibility == Visibility.Visible)
+            if (_searchController.IsOpen)
             {
-                RefreshSearchMatches(scrollToActive: false);
+                _searchController.RefreshMatches(scrollToActive: false, resetIndex: false);
             }
 
             LeftEditor.TextArea.TextView.Redraw();
@@ -1125,70 +1182,258 @@ public partial class MainWindow : Window
 
     private void LeftEditor_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
+        _lastFocusedEditorIsRight = false;
+        _leftRightClickOffset = GetOffsetFromMousePoint(LeftEditor, e.GetPosition(LeftEditor));
+
         // Если ничего не выделено мышью, ставим каретку точно под курсор перед открытием контекстного меню
-        if (LeftEditor.SelectionLength == 0)
+        if (LeftEditor.SelectionLength == 0 && _leftRightClickOffset >= 0)
         {
-            TextViewPosition? pos = LeftEditor.GetPositionFromPoint(e.GetPosition(LeftEditor));
-            if (pos.HasValue)
-            {
-                int line = Math.Clamp(pos.Value.Line, 1, Math.Max(1, LeftEditor.Document.LineCount));
-                var docLine = LeftEditor.Document.GetLineByNumber(line);
-                int col = Math.Clamp(pos.Value.Column, 1, docLine.Length + 1);
-                LeftEditor.CaretOffset = LeftEditor.Document.GetOffset(line, col);
-            }
+            LeftEditor.CaretOffset = _leftRightClickOffset;
         }
+    }
+
+    private void RightEditor_PreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _lastFocusedEditorIsRight = true;
+        _rightRightClickOffset = GetOffsetFromMousePoint(RightEditor, e.GetPosition(RightEditor));
+
+        if (RightEditor.SelectionLength == 0 && _rightRightClickOffset >= 0)
+        {
+            RightEditor.CaretOffset = _rightRightClickOffset;
+        }
+    }
+
+    private static int GetOffsetFromMousePoint(TextEditor editor, Point point)
+    {
+        TextViewPosition? pos = editor.GetPositionFromPoint(point);
+        if (!pos.HasValue || editor.Document is null)
+            return -1;
+
+        int line = Math.Clamp(pos.Value.Line, 1, Math.Max(1, editor.Document.LineCount));
+        var docLine = editor.Document.GetLineByNumber(line);
+        int col = Math.Clamp(pos.Value.Column, 1, docLine.Length + 1);
+        return editor.Document.GetOffset(line, col);
+    }
+
+    private (string TargetText, SecretCategory? Category) ResolveEditorContextTarget(
+        TextEditor editor,
+        bool isRightPanel,
+        int rightClickOffset)
+    {
+        string selected = editor.SelectedText;
+        if (!string.IsNullOrEmpty(selected))
+        {
+            SecretCategory? matchedCategory = FindCategoryForSelectedText(selected);
+            return (selected, matchedCategory);
+        }
+
+        if (_currentViewData is not null)
+        {
+            int offset = rightClickOffset >= 0 ? rightClickOffset : editor.CaretOffset;
+            IReadOnlyList<DisplayedSecretSpan> spans = isRightPanel
+                ? _currentViewData.RightSecretSpans
+                : _currentViewData.LeftSecretSpans;
+
+            DisplayedSecretSpan? hit = EditorViewData.FindSecretAtOffset(spans, offset);
+            if (hit.HasValue)
+                return (hit.Value.OriginalValue, hit.Value.Category);
+        }
+
+        return (string.Empty, null);
+    }
+
+    private SecretCategory? FindCategoryForSelectedText(string selected)
+    {
+        foreach (VaultEntry entry in _currentResult.VaultEntries)
+        {
+            if (string.Equals(entry.OriginalValue, selected, StringComparison.OrdinalIgnoreCase))
+                return entry.Category;
+        }
+
+        return null;
     }
 
     private void LeftEditor_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        string selected = LeftEditor.SelectedText;
-        MenuCopySelection.IsEnabled = !string.IsNullOrEmpty(selected);
+        MenuCopySelection.IsEnabled = !string.IsNullOrEmpty(LeftEditor.SelectedText);
 
-        // 1. Если пользователь выделил мышью текст — берём ровно LeftEditor.SelectedText.
-        // 2. Иначе, если курсор находится внутри уже найденного секрета (в полном режиме) — берём OriginalValue этого секрета.
-        string targetText = string.Empty;
-        if (!string.IsNullOrEmpty(selected))
-        {
-            targetText = selected;
-        }
-        else if (DiffOnlyCheck.IsChecked != true)
-        {
-            SanitizedMatch? hit = FindMatchAtCaret();
-            if (hit is not null)
-                targetText = hit.OriginalValue;
-        }
+        (string targetText, SecretCategory? targetCategory) = ResolveEditorContextTarget(
+            LeftEditor,
+            isRightPanel: false,
+            _leftRightClickOffset);
 
+        ConfigureEditorSecretContextMenu(
+            targetText,
+            targetCategory,
+            MenuMaskSeparator,
+            MenuMaskSession,
+            MenuAddToBlacklist,
+            MenuExcludeSeparator,
+            MenuExcludeSession,
+            MenuAddToAllowlist,
+            MenuTemplateSeparator,
+            MenuTemplateSubmenu);
+    }
+
+    private void RightEditor_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        RightMenuCopySelection.IsEnabled = !string.IsNullOrEmpty(RightEditor.SelectedText);
+
+        (string targetText, SecretCategory? targetCategory) = ResolveEditorContextTarget(
+            RightEditor,
+            isRightPanel: true,
+            _rightRightClickOffset);
+
+        ConfigureEditorSecretContextMenu(
+            targetText,
+            targetCategory,
+            RightMenuMaskSeparator,
+            RightMenuMaskSession,
+            RightMenuAddToBlacklist,
+            RightMenuExcludeSeparator,
+            RightMenuExcludeSession,
+            RightMenuAddToAllowlist,
+            RightMenuTemplateSeparator,
+            RightMenuTemplateSubmenu);
+    }
+
+    private void ConfigureEditorSecretContextMenu(
+        string targetText,
+        SecretCategory? targetCategory,
+        Separator maskSeparator,
+        MenuItem maskSessionItem,
+        MenuItem addBlacklistItem,
+        Separator excludeSeparator,
+        MenuItem excludeSessionItem,
+        MenuItem addAllowlistItem,
+        Separator templateSeparator,
+        MenuItem templateSubmenu)
+    {
         _contextMenuTargetText = targetText;
-        bool hasTarget = !string.IsNullOrEmpty(targetText) && !string.IsNullOrWhiteSpace(targetText);
+        bool hasTarget = !string.IsNullOrWhiteSpace(targetText);
         Visibility targetVisibility = hasTarget ? Visibility.Visible : Visibility.Collapsed;
 
-        MenuMaskSeparator.Visibility = targetVisibility;
-        MenuMaskSession.Visibility = targetVisibility;
-        MenuAddToBlacklist.Visibility = targetVisibility;
-        MenuExcludeSeparator.Visibility = targetVisibility;
-        MenuExcludeSession.Visibility = targetVisibility;
-        MenuAddToAllowlist.Visibility = targetVisibility;
+        maskSeparator.Visibility = targetVisibility;
+        maskSessionItem.Visibility = targetVisibility;
+        addBlacklistItem.Visibility = targetVisibility;
+        excludeSeparator.Visibility = targetVisibility;
+        excludeSessionItem.Visibility = targetVisibility;
+        addAllowlistItem.Visibility = targetVisibility;
+        templateSeparator.Visibility = targetVisibility;
+        templateSubmenu.Visibility = targetVisibility;
 
         if (hasTarget)
         {
             string preview = TruncateForMenu(targetText, maxLength: 30);
-            MenuMaskSession.Header = $"Скрыть везде (эта сессия): \"{preview}\"";
-            MenuAddToBlacklist.Header = $"Добавить в Чёрный список (всегда скрывать): \"{preview}\"";
-            MenuExcludeSession.Header = $"Исключить (эта сессия): \"{preview}\"";
-            MenuAddToAllowlist.Header = $"Добавить в Белый список (никогда не скрывать): \"{preview}\"";
+            maskSessionItem.Header = $"Скрыть везде (эта сессия): \"{preview}\"";
+            addBlacklistItem.Header = $"Добавить в Чёрный список (всегда скрывать): \"{preview}\"";
+            excludeSessionItem.Header = $"Исключить (эта сессия): \"{preview}\"";
+            addAllowlistItem.Header = $"Добавить в Белый список (никогда не скрывать): \"{preview}\"";
+
+            PopulateTemplateSubmenu(templateSubmenu, targetText, targetCategory);
+        }
+        else
+        {
+            templateSubmenu.Items.Clear();
         }
     }
 
-    private SanitizedMatch? FindMatchAtCaret()
+    private void PopulateTemplateSubmenu(MenuItem submenu, string targetText, SecretCategory? category)
     {
-        int offset = LeftEditor.CaretOffset;
-        foreach (SanitizedMatch m in _currentResult.Matches)
+        submenu.Items.Clear();
+
+        IReadOnlyList<WildcardSuggestion> suggestions = WildcardTemplateGenerator.Generate(targetText, category);
+        foreach (WildcardSuggestion suggestion in suggestions)
         {
-            if (offset >= m.OriginalStart && offset <= m.OriginalEnd)
-                return m;
+            string pattern = suggestion.Pattern;
+            var item = new MenuItem
+            {
+                Header = $"{EscapeMenuAccessKey(pattern)}  ({suggestion.Description})"
+            };
+            item.Click += (_, _) => OpenWildcardPatternDialog(targetText, pattern, suggestions);
+            submenu.Items.Add(item);
         }
 
-        return null;
+        if (suggestions.Count > 0)
+            submenu.Items.Add(new Separator());
+
+        var customItem = new MenuItem { Header = "Свой шаблон…" };
+        customItem.Click += (_, _) => OpenWildcardPatternDialog(targetText, targetText, suggestions);
+        submenu.Items.Add(customItem);
+    }
+
+    private void OpenWildcardPatternDialog(
+        string originalValue,
+        string initialPattern,
+        IReadOnlyList<WildcardSuggestion> suggestions)
+    {
+        var dlg = new WildcardPatternDialog(
+            originalValue,
+            initialPattern,
+            suggestions,
+            _fullOriginalText,
+            _currentResult.Matches)
+        {
+            Owner = this,
+            Icon = _app.TrayService?.WindowIconSource
+        };
+
+        if (dlg.ShowDialog() == true &&
+            dlg.SelectedAction != WildcardRuleAction.None &&
+            WildcardMatcher.IsValidPattern(dlg.NormalizedPattern))
+        {
+            ApplyWildcardRuleAction(dlg.SelectedAction, dlg.NormalizedPattern);
+        }
+    }
+
+    private void ApplyWildcardRuleAction(WildcardRuleAction action, string pattern)
+    {
+        switch (action)
+        {
+            case WildcardRuleAction.ExcludeSession:
+                _app.SessionState.ManualSecrets.RemoveAll(s => string.Equals(s, pattern, StringComparison.OrdinalIgnoreCase));
+                AddUniqueIgnoreCase(_app.SessionState.SessionExcludedValues, pattern);
+                _ = RunSanitizationAsync();
+                break;
+
+            case WildcardRuleAction.AddToAllowlist:
+                AddValueToPermanentAllowlist(pattern);
+                break;
+
+            case WildcardRuleAction.MaskSession:
+                RemoveIgnoreCase(_app.SessionState.SessionExcludedValues, pattern);
+                if (!_app.SessionState.ManualSecrets.Contains(pattern, StringComparer.OrdinalIgnoreCase))
+                    _app.SessionState.ManualSecrets.Add(pattern);
+                EnsureCustomRulesEnabled();
+                _ = RunSanitizationAsync();
+                break;
+
+            case WildcardRuleAction.AddToBlacklist:
+                RemoveIgnoreCase(_app.SessionState.SessionExcludedValues, pattern);
+                _app.Config.AllowlistItems.RemoveAll(s => string.Equals(s, pattern, StringComparison.OrdinalIgnoreCase));
+                if (!_app.Config.Blacklist.Contains(pattern, StringComparer.OrdinalIgnoreCase))
+                    _app.Config.Blacklist.Add(pattern);
+                EnsureCustomRulesEnabled();
+                _app.SaveConfig();
+                _ = RunSanitizationAsync();
+                break;
+        }
+    }
+
+    private static void AddUniqueIgnoreCase(HashSet<string> set, string value)
+    {
+        foreach (string existing in set)
+        {
+            if (string.Equals(existing, value, StringComparison.OrdinalIgnoreCase))
+                return;
+        }
+
+        set.Add(value);
+    }
+
+    private static void RemoveIgnoreCase(HashSet<string> set, string value)
+    {
+        set.RemoveWhere(s => string.Equals(s, value, StringComparison.OrdinalIgnoreCase));
     }
 
     private void MenuMaskSession_Click(object sender, RoutedEventArgs e)
@@ -1275,6 +1520,10 @@ public partial class MainWindow : Window
 
     private void LeftSelectAllMenu_Click(object sender, RoutedEventArgs e) => LeftEditor.SelectAll();
 
+    private void RightCopyMenu_Click(object sender, RoutedEventArgs e) => RightEditor.Copy();
+
+    private void RightSelectAllMenu_Click(object sender, RoutedEventArgs e) => RightEditor.SelectAll();
+
     // ==================== НИЖНЯЯ ТАБЛИЦА «КАРТА ЗАМЕН» ====================
 
     private void VaultExpander_StateChanged(object sender, RoutedEventArgs e)
@@ -1338,6 +1587,20 @@ public partial class MainWindow : Window
             ClipboardService.TrySetText(row.OriginalValue);
     }
 
+    private void VaultGrid_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (VaultGrid.SelectedItem is VaultRowViewModel row && !string.IsNullOrWhiteSpace(row.OriginalValue))
+        {
+            VaultTemplateSubmenu.IsEnabled = true;
+            PopulateTemplateSubmenu(VaultTemplateSubmenu, row.OriginalValue, row.Category);
+        }
+        else
+        {
+            VaultTemplateSubmenu.Items.Clear();
+            VaultTemplateSubmenu.IsEnabled = false;
+        }
+    }
+
     // ==================== ДИАЛОГИ, СТАТУСБАР, ТЕМА И ТРЕЙ ====================
 
     private void RestoreAiBtn_Click(object sender, RoutedEventArgs e)
@@ -1397,10 +1660,11 @@ public partial class MainWindow : Window
         {
             UpdateThemeButtonCaption();
             ApplyThemeVisualsToEditors();
+            _searchPanel.RefreshThemeBrushes();
 
-            if (SearchBarBorder.Visibility == Visibility.Visible)
+            if (_searchController.IsOpen)
             {
-                RefreshSearchMatches(scrollToActive: false);
+                _searchController.RefreshMatches(scrollToActive: false, resetIndex: false);
             }
 
             foreach (VaultRowViewModel row in _vaultRows)
@@ -1532,7 +1796,6 @@ public partial class MainWindow : Window
 
     private static string TruncateForMenu(string text, int maxLength = 30)
     {
-        // В WPF MenuItem символ '_' трактуется как мнемонический AccessKey, поэтому удваиваем '_' для точного отображения
         string singleLine = text
             .Replace("\r\n", " ", StringComparison.Ordinal)
             .Replace('\r', ' ')
@@ -1542,6 +1805,12 @@ public partial class MainWindow : Window
         if (singleLine.Length > maxLength)
             singleLine = singleLine[..maxLength] + "...";
 
-        return singleLine.Replace("_", "__", StringComparison.Ordinal);
+        return EscapeMenuAccessKey(singleLine);
+    }
+
+    private static string EscapeMenuAccessKey(string text)
+    {
+        // В WPF MenuItem символ '_' трактуется как мнемонический AccessKey, поэтому удваиваем '_' для точного отображения
+        return text.Replace("_", "__", StringComparison.Ordinal);
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LLMSanitizer.Core.Engine;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.Core.Detectors;
@@ -36,8 +37,16 @@ public sealed class CustomRuleDetector : ISecretDetector
         // Обрабатываем более длинные строки первыми
         foreach (string rawItem in blacklist.OrderByDescending(static s => s?.Length ?? 0))
         {
+            context.CancellationToken.ThrowIfCancellationRequested();
+
             if (string.IsNullOrEmpty(rawItem))
                 continue;
+
+            if (WildcardMatcher.HasWildcard(rawItem))
+            {
+                DetectWildcardRule(context, rawItem, results);
+                continue;
+            }
 
             if (context.Options.SessionExcludedValues.Contains(rawItem))
                 continue;
@@ -81,8 +90,16 @@ public sealed class CustomRuleDetector : ISecretDetector
 
         foreach (string secret in manualSecrets)
         {
+            context.CancellationToken.ThrowIfCancellationRequested();
+
             if (string.IsNullOrEmpty(secret))
                 continue;
+
+            if (WildcardMatcher.HasWildcard(secret))
+            {
+                DetectWildcardRule(context, secret, results);
+                continue;
+            }
 
             if (context.Options.SessionExcludedValues.Contains(secret))
                 continue;
@@ -105,6 +122,30 @@ public sealed class CustomRuleDetector : ISecretDetector
                 searchFrom = idx + secret.Length;
             }
         }
+    }
+
+    private static void DetectWildcardRule(DetectionContext context, string rawPattern, List<SecretMatch> results)
+    {
+        string normalized = WildcardMatcher.NormalizePattern(rawPattern);
+        if (!WildcardMatcher.IsValidPattern(normalized))
+            return;
+
+        string input = context.Input;
+        WildcardMatcher.FindTextMatches(
+            input,
+            normalized,
+            (idx, len) =>
+            {
+                string matchedSlice = input.Substring(idx, len);
+                results.Add(new SecretMatch(
+                    idx,
+                    len,
+                    matchedSlice,
+                    SecretCategory.Custom,
+                    MatchPriority.ManualRule,
+                    "CUSTOM"));
+            },
+            context.CancellationToken);
     }
 
     private static void DetectCustomRegexRules(DetectionContext context, List<SecretMatch> results)

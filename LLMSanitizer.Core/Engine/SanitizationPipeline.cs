@@ -104,6 +104,7 @@ public sealed class SanitizationPipeline
         int lineCount = lineBreakOffsets.Length + 1;
 
         var allowlist = new Allowlist(options.AllowlistItems);
+        List<string> allowlistWildcards = CollectAllowlistWildcards(allowlist, options);
         List<(int Start, int End)> safeUrlSpans = UrlSafetyHelper.FindSafeAllowlistedUrlSpans(input, allowlist);
         (int Start, int End)[] protectedAllowlistSpans = BuildProtectedAllowlistSpans(input, options);
 
@@ -114,6 +115,7 @@ public sealed class SanitizationPipeline
             Allowlist = allowlist,
             Vault = _vault,
             SafeAllowlistedUrlSpans = safeUrlSpans,
+            AllowlistWildcards = allowlistWildcards,
             CancellationToken = cancellationToken
         };
 
@@ -127,18 +129,33 @@ public sealed class SanitizationPipeline
             detector.Detect(context, candidates);
         }
 
-        // Отбрасываем любые совпадения от Слоёв 1, 2 и 3, попадающие в защищённые диапазоны пользовательского Белого списка
-        // (совпадения с приоритетом ManualRule из явного Blacklist / ручного скрытия имеют наивысший приоритет)
-        if (protectedAllowlistSpans.Length > 0 && candidates.Count > 0)
+        // Отбрасываем любые совпадения от Слоёв 1, 2 и 3, попадающие в защищённые диапазоны Белого списка
+        // или совпадающие по OriginalValue с wildcard-шаблонами Белого списка / SessionExcludedValues.
+        // Совпадения с приоритетом ManualRule (явный Blacklist / ManualSecrets) имеют наивысший приоритет и не отбрасываются.
+        if ((protectedAllowlistSpans.Length > 0 || allowlistWildcards.Count > 0) && candidates.Count > 0)
         {
             var filtered = new List<SecretMatch>(candidates.Count);
             foreach (SecretMatch cand in candidates)
             {
-                if (cand.Priority == MatchPriority.ManualRule ||
-                    !IntersectsProtectedSpans(protectedAllowlistSpans, cand.Start, cand.End))
+                if (cand.Priority == MatchPriority.ManualRule)
                 {
                     filtered.Add(cand);
+                    continue;
                 }
+
+                if (protectedAllowlistSpans.Length > 0 &&
+                    IntersectsProtectedSpans(protectedAllowlistSpans, cand.Start, cand.End))
+                {
+                    continue;
+                }
+
+                if (allowlistWildcards.Count > 0 &&
+                    MatchesAnyWildcard(cand.OriginalValue, allowlistWildcards))
+                {
+                    continue;
+                }
+
+                filtered.Add(cand);
             }
 
             candidates = filtered;
@@ -300,15 +317,19 @@ public sealed class SanitizationPipeline
 
         foreach (string item in options.AllowlistItems)
         {
-            if (string.IsNullOrEmpty(item) || BuiltInDefaultAllowlistSet.Contains(item))
+            if (string.IsNullOrEmpty(item) ||
+                BuiltInDefaultAllowlistSet.Contains(item) ||
+                WildcardMatcher.HasWildcard(item))
+            {
                 continue;
+            }
 
             CollectProtectedItemSpans(input, item, StringComparison.OrdinalIgnoreCase, rawSpans);
         }
 
         foreach (string excluded in options.SessionExcludedValues)
         {
-            if (string.IsNullOrEmpty(excluded))
+            if (string.IsNullOrEmpty(excluded) || WildcardMatcher.HasWildcard(excluded))
                 continue;
 
             CollectProtectedItemSpans(input, excluded, StringComparison.Ordinal, rawSpans);
@@ -380,6 +401,43 @@ public sealed class SanitizationPipeline
             target.Add((idx, end));
             searchFrom = end;
         }
+    }
+
+    private static List<string> CollectAllowlistWildcards(Allowlist allowlist, SanitizeOptions options)
+    {
+        var result = new List<string>(allowlist.WildcardPatterns.Count + 4);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < allowlist.WildcardPatterns.Count; i++)
+        {
+            string pattern = allowlist.WildcardPatterns[i];
+            if (seen.Add(pattern))
+                result.Add(pattern);
+        }
+
+        foreach (string excluded in options.SessionExcludedValues)
+        {
+            if (!WildcardMatcher.HasWildcard(excluded))
+                continue;
+
+            string normalized = WildcardMatcher.NormalizePattern(excluded);
+            if (WildcardMatcher.IsValidPattern(normalized) && seen.Add(normalized))
+                result.Add(normalized);
+        }
+
+        return result;
+    }
+
+    private static bool MatchesAnyWildcard(string value, List<string> wildcardPatterns)
+    {
+        ReadOnlySpan<char> valueSpan = value.AsSpan();
+        for (int i = 0; i < wildcardPatterns.Count; i++)
+        {
+            if (WildcardMatcher.IsMatch(valueSpan, wildcardPatterns[i].AsSpan()))
+                return true;
+        }
+
+        return false;
     }
 
     private static bool IntersectsProtectedSpans((int Start, int End)[] mergedSpans, int start, int end)

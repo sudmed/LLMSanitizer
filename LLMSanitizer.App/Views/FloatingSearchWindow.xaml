@@ -1,0 +1,19 @@
+<Window x:Class="LLMSanitizer.App.Views.FloatingSearchWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Поиск — LLMSanitizer"
+        WindowStyle="ToolWindow"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        ShowInTaskbar="False"
+        Topmost="False"
+        Background="{DynamicResource HeaderBgBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+        ToolTipService.InitialShowDelay="300"
+        ToolTipService.ShowDuration="15000"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Border x:Name="PanelHost" Padding="10,8" />
+</Window>

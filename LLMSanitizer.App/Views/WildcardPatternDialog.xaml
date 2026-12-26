@@ -1,0 +1,137 @@
+<Window x:Class="LLMSanitizer.App.Views.WildcardPatternDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Шаблон правила (*)"
+        Width="590"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource WindowBgBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+        ToolTipService.InitialShowDelay="300"
+        ToolTipService.ShowDuration="15000"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Исходное значение -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,10">
+            <TextBlock Text="Исходное значение:"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,0,0,3" />
+            <Border Background="{DynamicResource PanelBgBrush}"
+                    BorderBrush="{DynamicResource BorderBrushPrimary}"
+                    BorderThickness="1"
+                    CornerRadius="2"
+                    Padding="8,5">
+                <TextBlock x:Name="OriginalValueText"
+                           FontFamily="Consolas"
+                           FontSize="12.5"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+            </Border>
+        </StackPanel>
+
+        <!-- Поле редактирования шаблона -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,8">
+            <TextBlock Text="Шаблон (используйте «*» для подстановки любых символов):"
+                       FontWeight="SemiBold"
+                       Margin="0,0,0,4" />
+            <TextBox x:Name="PatternBox"
+                     FontFamily="Consolas"
+                     FontSize="13"
+                     Padding="6,5"
+                     TextChanged="PatternBox_TextChanged" />
+            <TextBlock x:Name="ValidationWarningText"
+                       Text="Шаблон должен содержать хотя бы один символ кроме «*»"
+                       Foreground="{DynamicResource DangerTextBrush}"
+                       FontSize="11.5"
+                       Margin="0,4,0,0"
+                       Visibility="Collapsed" />
+        </StackPanel>
+
+        <!-- Быстрые варианты шаблонов -->
+        <StackPanel x:Name="QuickSuggestionsContainer" Grid.Row="2" Margin="0,0,0,10">
+            <TextBlock Text="Быстрые варианты:"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Margin="0,0,0,4" />
+            <WrapPanel x:Name="QuickSuggestionsPanel" />
+        </StackPanel>
+
+        <!-- Живые счётчики совпадений -->
+        <Border Grid.Row="3"
+                Background="{DynamicResource EditorBgBrush}"
+                BorderBrush="{DynamicResource BorderBrushPrimary}"
+                BorderThickness="1"
+                CornerRadius="2"
+                Padding="10,8"
+                Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="SecretMatchCountText"
+                           Text="Совпадает найденных секретов (Белый список / Исключить): 0"
+                           FontSize="12"
+                           Margin="0,0,0,3" />
+                <TextBlock x:Name="TextMatchCountText"
+                           Text="Вхождений в тексте (Чёрный список / Скрыть): 0"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+            </StackPanel>
+        </Border>
+
+        <!-- 4 кнопки действий -->
+        <UniformGrid Grid.Row="4" Columns="2" Rows="2" Margin="0,0,0,10">
+            <Button x:Name="ExcludeSessionBtn"
+                    Content="Исключить (эта сессия)"
+                    Padding="8,6"
+                    Margin="0,0,6,6"
+                    Click="ExcludeSessionBtn_Click"
+                    ToolTip="Не скрывать подходящие секреты в текущей сессии (только в RAM)" />
+            <Button x:Name="AddAllowlistBtn"
+                    Content="В Белый список (навсегда)"
+                    Padding="8,6"
+                    Margin="0,0,0,6"
+                    Click="AddAllowlistBtn_Click"
+                    ToolTip="Сохранить шаблон в постоянный Белый список (config.json)" />
+            <Button x:Name="MaskSessionBtn"
+                    Content="Скрыть (эта сессия)"
+                    Padding="8,6"
+                    Margin="0,0,6,0"
+                    Click="MaskSessionBtn_Click"
+                    ToolTip="Принудительно скрывать совпадения в текущей сессии (только в RAM)" />
+            <Button x:Name="AddBlacklistBtn"
+                    Content="В Чёрный список (навсегда)"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Padding="8,6"
+                    Margin="0"
+                    Click="AddBlacklistBtn_Click"
+                    ToolTip="Сохранить шаблон в постоянный Чёрный список с наивысшим приоритетом (config.json)" />
+        </UniformGrid>
+
+        <!-- Кнопка Отмена -->
+        <DockPanel Grid.Row="5">
+            <Button DockPanel.Dock="Right"
+                    Content="Отмена"
+                    Width="96"
+                    Margin="0"
+                    IsCancel="True"
+                    Click="CancelBtn_Click" />
+            <TextBlock Text="«*» — любые символы (без учёта регистра); «?» — обычный символ."
+                       FontSize="11"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextSecondaryBrush}" />
+        </DockPanel>
+    </Grid>
+</Window>

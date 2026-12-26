@@ -4,8 +4,21 @@ using LLMSanitizer.Core.Models;
 namespace LLMSanitizer.App.Controls;
 
 /// <summary>
+/// Проекция найденного секрета на отображаемый текст панели («ДО» или «ПОСЛЕ»)
+/// для мгновенного автоопределения секрета под курсором при ПКМ в полном и Diff-режиме.
+/// </summary>
+public readonly record struct DisplayedSecretSpan(
+    int Start,
+    int Length,
+    string OriginalValue,
+    SecretCategory Category)
+{
+    public int End => Start + Length;
+}
+
+/// <summary>
 /// Результат построения представления для редакторов (полный режим либо «Только отличия» ±2 строки контекста)
-/// с точным пересчётом координат подсветки и маппингом номеров строк для навигации.
+/// с точным пересчётом координат подсветки, проекцией секретов и маппингом номеров строк для навигации.
 /// </summary>
 public sealed class EditorViewData
 {
@@ -13,7 +26,41 @@ public sealed class EditorViewData
     public required string RightDisplayText { get; init; }
     public required IReadOnlyList<HighlightSpan> LeftHighlights { get; init; }
     public required IReadOnlyList<HighlightSpan> RightHighlights { get; init; }
+    public required IReadOnlyList<DisplayedSecretSpan> LeftSecretSpans { get; init; }
+    public required IReadOnlyList<DisplayedSecretSpan> RightSecretSpans { get; init; }
     public required IReadOnlyDictionary<int, int> OriginalLineToDisplayLine { get; init; }
+
+    /// <summary>
+    /// Находит секрет по смещению символа в отображаемом тексте панели за O(log N).
+    /// </summary>
+    public static DisplayedSecretSpan? FindSecretAtOffset(IReadOnlyList<DisplayedSecretSpan> spans, int offset)
+    {
+        if (spans.Count == 0 || offset < 0)
+            return null;
+
+        int lo = 0;
+        int hi = spans.Count - 1;
+        int candidateIdx = -1;
+
+        while (lo <= hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (spans[mid].Start <= offset)
+            {
+                candidateIdx = mid;
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid - 1;
+            }
+        }
+
+        if (candidateIdx >= 0 && offset <= spans[candidateIdx].End)
+            return spans[candidateIdx];
+
+        return null;
+    }
 }
 
 /// <summary>
@@ -27,10 +74,15 @@ public static class DiffViewHelper
     {
         var leftSpans = new List<HighlightSpan>(result.Matches.Count);
         var rightSpans = new List<HighlightSpan>(result.Matches.Count);
+        var leftSecrets = new List<DisplayedSecretSpan>(result.Matches.Count);
+        var rightSecrets = new List<DisplayedSecretSpan>(result.Matches.Count);
         var lineMap = new Dictionary<int, int>();
 
         foreach (SanitizedMatch m in result.Matches)
         {
+            leftSecrets.Add(new DisplayedSecretSpan(m.OriginalStart, m.OriginalLength, m.OriginalValue, m.Category));
+            rightSecrets.Add(new DisplayedSecretSpan(m.ReplacedStart, m.ReplacedLength, m.OriginalValue, m.Category));
+
             if (!m.IsEnabled)
                 continue;
 
@@ -46,6 +98,8 @@ public static class DiffViewHelper
             RightDisplayText = result.SanitizedText,
             LeftHighlights = leftSpans,
             RightHighlights = rightSpans,
+            LeftSecretSpans = leftSecrets,
+            RightSecretSpans = rightSecrets,
             OriginalLineToDisplayLine = lineMap
         };
     }
@@ -60,6 +114,8 @@ public static class DiffViewHelper
                 RightDisplayText = string.Empty,
                 LeftHighlights = [],
                 RightHighlights = [],
+                LeftSecretSpans = [],
+                RightSecretSpans = [],
                 OriginalLineToDisplayLine = new Dictionary<int, int>()
             };
         }
@@ -73,6 +129,8 @@ public static class DiffViewHelper
                 RightDisplayText = marker,
                 LeftHighlights = [],
                 RightHighlights = [],
+                LeftSecretSpans = [],
+                RightSecretSpans = [],
                 OriginalLineToDisplayLine = new Dictionary<int, int>()
             };
         }
@@ -154,21 +212,32 @@ public static class DiffViewHelper
             }
         }
 
-        // Пересчёт точных координат подсветки для всех активных замен
+        // Пересчёт точных координат подсветки и проекции секретов
         var leftSpans = new List<HighlightSpan>(result.Matches.Count);
         var rightSpans = new List<HighlightSpan>(result.Matches.Count);
+        var leftSecrets = new List<DisplayedSecretSpan>(result.Matches.Count);
+        var rightSecrets = new List<DisplayedSecretSpan>(result.Matches.Count);
 
         foreach (SanitizedMatch m in result.Matches)
         {
+            bool projectedLeft = TryProjectSpan(origLines, filteredOrigLineOffsets, m.OriginalStart, m.OriginalEnd, out int lStart, out int lLen);
+            bool projectedRight = TryProjectSpan(sanLines, filteredSanLineOffsets, m.ReplacedStart, m.ReplacedEnd, out int rStart, out int rLen);
+
+            if (projectedLeft)
+                leftSecrets.Add(new DisplayedSecretSpan(lStart, lLen, m.OriginalValue, m.Category));
+
+            if (projectedRight)
+                rightSecrets.Add(new DisplayedSecretSpan(rStart, rLen, m.OriginalValue, m.Category));
+
             if (!m.IsEnabled)
                 continue;
 
             SecretUiGroup group = m.Category.GetUiGroup();
 
-            if (TryProjectSpan(origLines, filteredOrigLineOffsets, m.OriginalStart, m.OriginalEnd, out int lStart, out int lLen))
+            if (projectedLeft)
                 leftSpans.Add(new HighlightSpan(lStart, lLen, group));
 
-            if (TryProjectSpan(sanLines, filteredSanLineOffsets, m.ReplacedStart, m.ReplacedEnd, out int rStart, out int rLen))
+            if (projectedRight)
                 rightSpans.Add(new HighlightSpan(rStart, rLen, group));
         }
 
@@ -178,6 +247,8 @@ public static class DiffViewHelper
             RightDisplayText = rightSb.ToString(),
             LeftHighlights = leftSpans,
             RightHighlights = rightSpans,
+            LeftSecretSpans = leftSecrets,
+            RightSecretSpans = rightSecrets,
             OriginalLineToDisplayLine = lineMap
         };
     }
