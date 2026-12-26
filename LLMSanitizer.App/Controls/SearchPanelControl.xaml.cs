@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using LLMSanitizer.App.Localization;
 
 namespace LLMSanitizer.App.Controls;
 
@@ -13,6 +14,7 @@ public partial class SearchPanelControl : UserControl
 {
     private SearchController? _controller;
     private bool _isSyncing;
+    private bool _isFloating;
 
     public event Action? ToggleFloatingRequested;
     public event Action? CloseRequested;
@@ -34,19 +36,38 @@ public partial class SearchPanelControl : UserControl
 
     public void SetFloatingMode(bool isFloating)
     {
+        _isFloating = isFloating;
+        UpdateFloatingButtonCaption();
+
         if (isFloating)
         {
-            DetachToggleBtn.Content = "↙ Закрепить";
-            DetachToggleBtn.ToolTip = "Закрепить панель поиска обратно над редакторами";
             CloseBtn.Visibility = Visibility.Collapsed;
             MaxWidth = 560;
         }
         else
         {
-            DetachToggleBtn.Content = "↗ Открепить";
-            DetachToggleBtn.ToolTip = "Открепить панель поиска в плавающее окно поверх главного окна";
             CloseBtn.Visibility = Visibility.Visible;
             MaxWidth = double.PositiveInfinity;
+        }
+    }
+
+    public void RefreshLocalization()
+    {
+        UpdateFloatingButtonCaption();
+        UpdateCounterAndValidationVisuals();
+    }
+
+    private void UpdateFloatingButtonCaption()
+    {
+        if (_isFloating)
+        {
+            DetachToggleBtn.Content = LocalizationService.Get("Loc.Search.Dock");
+            DetachToggleBtn.ToolTip = LocalizationService.Get("Loc.Search.DockTooltip");
+        }
+        else
+        {
+            DetachToggleBtn.Content = LocalizationService.Get("Loc.Search.Detach");
+            DetachToggleBtn.ToolTip = LocalizationService.Get("Loc.Search.DetachTooltip");
         }
     }
 
@@ -114,28 +135,31 @@ public partial class SearchPanelControl : UserControl
             RegexErrorText.ToolTip = _controller.RegexError;
             RegexErrorText.Visibility = Visibility.Visible;
 
-            CounterText.Text = "Ошибка Regex";
+            CounterText.Text = LocalizationService.Get("Loc.Search.RegexErrorShort");
             CounterText.Foreground = TryFindResource("DangerTextBrush") as Brush ?? Brushes.IndianRed;
             return;
         }
 
         QueryBox.BorderBrush = TryFindResource("BorderBrushPrimary") as Brush ?? Brushes.Gray;
-        QueryBox.ToolTip = "Введите текст или регулярное выражение (Enter — далее, Shift+Enter — ранее, Esc — закрыть)";
+        QueryBox.ToolTip = LocalizationService.Get("Loc.Search.QueryTooltip");
         RegexErrorText.Visibility = Visibility.Collapsed;
 
         if (string.IsNullOrEmpty(_controller.Query))
         {
-            CounterText.Text = "0 совпадений";
+            CounterText.Text = LocalizationService.Get("Loc.Search.ZeroMatches");
             CounterText.Foreground = TryFindResource("TextSecondaryBrush") as Brush ?? Brushes.Gray;
         }
         else if (_controller.TotalCount == 0)
         {
-            CounterText.Text = "0 совпадений";
+            CounterText.Text = LocalizationService.Get("Loc.Search.ZeroMatches");
             CounterText.Foreground = TryFindResource("DangerTextBrush") as Brush ?? Brushes.IndianRed;
         }
         else
         {
-            CounterText.Text = $"{_controller.CurrentIndex + 1} из {_controller.TotalCount}";
+            CounterText.Text = LocalizationService.Format(
+                "Loc.Search.MatchCounterFmt",
+                _controller.CurrentIndex + 1,
+                _controller.TotalCount);
             CounterText.Foreground = TryFindResource("TextPrimaryBrush") as Brush ?? Brushes.White;
         }
     }

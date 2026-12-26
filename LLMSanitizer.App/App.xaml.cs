@@ -1,8 +1,11 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Threading;
+using LLMSanitizer.App.Localization;
 using LLMSanitizer.App.Services;
 using LLMSanitizer.App.Views;
 using LLMSanitizer.Core.Engine;
+using LLMSanitizer.Core.Localization;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.App;
@@ -43,6 +46,10 @@ public partial class App : Application
         Config = ConfigService.Load();
         ApplyTheme(Config.IsDarkTheme);
 
+        bool forceChooseLanguage = e.Args.Any(static a =>
+            string.Equals(a, "--choose-language", StringComparison.OrdinalIgnoreCase));
+        InitializeStartupLanguage(forceChooseLanguage);
+
         // SanitizationPipeline создаётся мгновенно (детекторы инициализируются лениво/в фоне)
         Pipeline = new SanitizationPipeline();
         SessionState = new SessionFilterState();
@@ -65,14 +72,58 @@ public partial class App : Application
         TrayService.ExitRequested += () => _ = Dispatcher.InvokeAsync(RequestExit, DispatcherPriority.Normal);
     }
 
+    private void InitializeStartupLanguage(bool forceChooseDialog)
+    {
+        if (!forceChooseDialog && Config.Language is CoreLocalization.Russian or CoreLocalization.English)
+        {
+            LocalizationService.ApplyLanguage(Config.Language);
+            return;
+        }
+
+        if (!forceChooseDialog)
+        {
+            string osLang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            if (string.Equals(osLang, CoreLocalization.Russian, StringComparison.OrdinalIgnoreCase))
+            {
+                Config.Language = CoreLocalization.Russian;
+                LocalizationService.ApplyLanguage(CoreLocalization.Russian);
+                SaveConfig();
+                return;
+            }
+        }
+
+        var langDialog = new LanguageSelectDialog();
+        langDialog.ShowDialog();
+
+        string chosen = CoreLocalization.Normalize(langDialog.SelectedLanguage);
+        Config.Language = chosen;
+        LocalizationService.ApplyLanguage(chosen);
+        SaveConfig();
+    }
+
     public void ApplyTheme(bool isDark)
     {
         Config.IsDarkTheme = isDark;
         string uri = isDark ? "Themes/DarkTheme.xaml" : "Themes/LightTheme.xaml";
         var dict = new ResourceDictionary { Source = new Uri(uri, UriKind.Relative) };
 
-        Resources.MergedDictionaries.Clear();
-        Resources.MergedDictionaries.Add(dict);
+        int existingIdx = -1;
+        for (int i = 0; i < Resources.MergedDictionaries.Count; i++)
+        {
+            string? source = Resources.MergedDictionaries[i].Source?.OriginalString;
+            if (source is not null &&
+                source.Contains("Themes/", StringComparison.OrdinalIgnoreCase))
+            {
+                existingIdx = i;
+                break;
+            }
+        }
+
+        if (existingIdx >= 0)
+            Resources.MergedDictionaries[existingIdx] = dict;
+        else
+            Resources.MergedDictionaries.Insert(0, dict);
+
         ThemeChanged?.Invoke(isDark);
     }
 
@@ -106,7 +157,10 @@ public partial class App : Application
 
         if (!ClipboardService.TryGetText(out string rawText))
         {
-            TrayService?.ShowBalloon("LLMSanitizer", "Буфер обмена пуст или не содержит текста.", isWarning: true);
+            TrayService?.ShowBalloon(
+                "LLMSanitizer",
+                LocalizationService.Get("Loc.Tray.BalloonClipboardEmpty"),
+                isWarning: true);
             return;
         }
 
@@ -117,8 +171,11 @@ public partial class App : Application
         {
             TrayClipboardSanitized?.Invoke(result);
             TrayService?.ShowBalloon(
-                "LLMSanitizer — Буфер очищен",
-                $"Очищено: заменено {result.TotalReplacementsCount} фрагментов ({result.UniqueReplacementsCount} уник.)");
+                LocalizationService.Get("Loc.Tray.BalloonSanitizedTitle"),
+                LocalizationService.Format(
+                    "Loc.Tray.BalloonSanitizedFmt",
+                    result.TotalReplacementsCount,
+                    result.UniqueReplacementsCount));
         }
     }
 
@@ -129,13 +186,19 @@ public partial class App : Application
 
         if (Pipeline.Vault.Count == 0)
         {
-            TrayService?.ShowBalloon("LLMSanitizer", "Карта замен текущей сессии пуста.", isWarning: true);
+            TrayService?.ShowBalloon(
+                "LLMSanitizer",
+                LocalizationService.Get("Loc.Tray.BalloonVaultEmpty"),
+                isWarning: true);
             return;
         }
 
         if (!ClipboardService.TryGetText(out string aiText))
         {
-            TrayService?.ShowBalloon("LLMSanitizer", "Буфер обмена пуст или не содержит текста.", isWarning: true);
+            TrayService?.ShowBalloon(
+                "LLMSanitizer",
+                LocalizationService.Get("Loc.Tray.BalloonClipboardEmpty"),
+                isWarning: true);
             return;
         }
 
@@ -144,8 +207,10 @@ public partial class App : Application
         {
             bool changed = !string.Equals(aiText, restored, StringComparison.Ordinal);
             TrayService?.ShowBalloon(
-                "LLMSanitizer — Десанитизация",
-                changed ? "Ответ ИИ в буфере обмена успешно восстановлен." : "Плейсхолдеры текущей сессии в буфере не найдены.");
+                LocalizationService.Get("Loc.Tray.BalloonRestoredTitle"),
+                LocalizationService.Get(changed
+                    ? "Loc.Tray.BalloonRestoredSuccess"
+                    : "Loc.Tray.BalloonRestoredNone"));
         }
     }
 

@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
 using LLMSanitizer.App.Controls;
+using LLMSanitizer.App.Localization;
 using LLMSanitizer.App.Services;
 using LLMSanitizer.Core.Engine;
 using LLMSanitizer.Core.Models;
@@ -64,6 +65,11 @@ public sealed class VaultRowViewModel : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEnabled)));
         }
     }
+
+    public void NotifyLanguageChanged()
+    {
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CategoryDisplay)));
+    }
 }
 
 /// <summary>
@@ -102,7 +108,15 @@ public partial class MainWindow : Window
     private SanitizeResult _currentResult = SanitizeResult.Empty();
     private EditorViewData? _currentViewData;
 
+    private enum SourceEncodingKind
+    {
+        RawEncoding,
+        Clipboard,
+        ClipboardTray
+    }
+
     private string _fullOriginalText = string.Empty;
+    private SourceEncodingKind _currentSourceKind = SourceEncodingKind.RawEncoding;
     private string _currentEncodingName = "UTF-8";
     private int _currentMatchNavIndex = -1;
     private double _savedVaultHeight = 165.0;
@@ -177,11 +191,13 @@ public partial class MainWindow : Window
 
         _app.ThemeChanged += OnAppThemeChanged;
         _app.TrayClipboardSanitized += OnTrayClipboardSanitized;
+        LocalizationService.LanguageChanged += OnAppLanguageChanged;
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
         IsVisibleChanged += MainWindow_IsVisibleChanged;
 
+        ApplyLocalizedDynamicUi(refreshDiffView: false);
         _isUpdatingUi = false;
     }
 
@@ -743,9 +759,7 @@ public partial class MainWindow : Window
             double savedLeftH = _leftScroll?.HorizontalOffset ?? LeftEditor.HorizontalOffset;
 
             LeftEditor.IsReadOnly = diffOnly;
-            LeftModeHintText.Text = diffOnly
-                ? "Режим «Только отличия» (для редактирования снимите галочку)"
-                : "Drag & Drop файла | ПКМ — Белый / Чёрный список";
+            UpdateLeftModeHint(diffOnly);
 
             bool leftTextReplaced = false;
             if (diffOnly)
@@ -816,8 +830,10 @@ public partial class MainWindow : Window
             _vaultRows.Add(new VaultRowViewModel(entry, bg, fg));
         }
 
-        VaultHeaderText.Text =
-            $"Карта замен (уникальных: {result.UniqueReplacementsCount} / всего замен: {result.TotalReplacementsCount})";
+        VaultHeaderText.Text = LocalizationService.Format(
+            "Loc.Main.VaultHeaderFmt",
+            result.UniqueReplacementsCount,
+            result.TotalReplacementsCount);
     }
 
     private void VaultRowCheckBox_Click(object sender, RoutedEventArgs e)
@@ -857,23 +873,33 @@ public partial class MainWindow : Window
                 : $"{_currentMatchNavIndex + 1} / {activeMatches.Count}";
         }
 
-        StatsStatusText.Text =
-            $"Строк: {result.LineCount}  |  " +
-            $"Замен: {result.UniqueReplacementsCount} уник. / {result.TotalReplacementsCount} всего  |  " +
-            $"Время: {result.ElapsedMilliseconds:F1} мс  |  " +
-            $"Кодировка: {_currentEncodingName}";
+        StatsStatusText.Text = LocalizationService.Format(
+            "Loc.Main.StatusBarFmt",
+            result.LineCount,
+            result.UniqueReplacementsCount,
+            result.TotalReplacementsCount,
+            result.ElapsedMilliseconds,
+            GetLocalizedEncodingDisplay());
     }
+
+    private string GetLocalizedEncodingDisplay() => _currentSourceKind switch
+    {
+        SourceEncodingKind.Clipboard => LocalizationService.Get("Loc.Common.Clipboard"),
+        SourceEncodingKind.ClipboardTray => LocalizationService.Get("Loc.Common.ClipboardTray"),
+        _ => _currentEncodingName
+    };
 
     private List<SanitizedMatch> GetActiveMatches() =>
         _currentResult.Matches.Where(static m => m.IsEnabled).ToList();
 
-    private void LoadNewSourceText(string text, string encodingName)
+    private void LoadNewSourceText(string text, SourceEncodingKind sourceKind, string encodingName = "UTF-8")
     {
         if (_isShuttingDown)
             return;
 
         EnsureScrollViewersAttached();
         _debounceTimer.Stop();
+        _currentSourceKind = sourceKind;
         _currentEncodingName = encodingName;
         _fullOriginalText = text ?? string.Empty;
         _currentMatchNavIndex = -1;
@@ -943,6 +969,7 @@ public partial class MainWindow : Window
         IsVisibleChanged -= MainWindow_IsVisibleChanged;
         _app.ThemeChanged -= OnAppThemeChanged;
         _app.TrayClipboardSanitized -= OnTrayClipboardSanitized;
+        LocalizationService.LanguageChanged -= OnAppLanguageChanged;
 
         CaptureWindowGeometryIntoConfig();
     }
@@ -953,7 +980,7 @@ public partial class MainWindow : Window
     {
         if (ClipboardService.TryGetText(out string clipText))
         {
-            LoadNewSourceText(clipText, "Буфер обмена");
+            LoadNewSourceText(clipText, SourceEncodingKind.Clipboard);
         }
     }
 
@@ -961,8 +988,8 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFileDialog
         {
-            Title = "Открыть лог или конфигурационный файл",
-            Filter = "Логи и конфиги (*.log;*.conf;*.cfg;*.json;*.yaml;*.yml;*.ini;*.env;*.txt;*.xml)|*.log;*.conf;*.cfg;*.json;*.yaml;*.yml;*.ini;*.env;*.txt;*.xml|Все файлы (*.*)|*.*"
+            Title = LocalizationService.Get("Loc.Main.OpenFileDialogTitle"),
+            Filter = LocalizationService.Get("Loc.Main.OpenFileDialogFilter")
         };
 
         if (dlg.ShowDialog(this) == true)
@@ -976,14 +1003,14 @@ public partial class MainWindow : Window
         try
         {
             (string content, string encodingName) = ClipboardService.ReadFileWithAutoEncoding(filePath);
-            LoadNewSourceText(content, encodingName);
+            LoadNewSourceText(content, SourceEncodingKind.RawEncoding, encodingName);
         }
         catch (Exception ex)
         {
             MessageBox.Show(
                 this,
-                $"Не удалось прочитать файл:\n{ex.Message}",
-                "Ошибка чтения файла",
+                LocalizationService.Format("Loc.Main.FileReadErrorFmt", ex.Message),
+                LocalizationService.Get("Loc.Main.FileReadErrorTitle"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
         }
@@ -999,6 +1026,7 @@ public partial class MainWindow : Window
         _app.SessionState.Clear();
 
         _fullOriginalText = string.Empty;
+        _currentSourceKind = SourceEncodingKind.RawEncoding;
         _currentEncodingName = "UTF-8";
         _currentMatchNavIndex = -1;
         _currentResult = SanitizeResult.Empty(_app.Config.ReplacementStyle);
@@ -1024,7 +1052,7 @@ public partial class MainWindow : Window
             RightEditor.TextArea.TextView.Redraw();
 
             _vaultRows.Clear();
-            VaultHeaderText.Text = "Карта замен (уникальных: 0 / всего замен: 0)";
+            VaultHeaderText.Text = LocalizationService.Format("Loc.Main.VaultHeaderFmt", 0, 0);
             UpdateStatusAndNavigationCounters(_currentResult);
         }
         finally
@@ -1145,14 +1173,14 @@ public partial class MainWindow : Window
 
         int myVersion = ++_copyFeedbackVersion;
         CopiedFeedbackText.Visibility = Visibility.Visible;
-        CopyAllBtn.Content = "✓ Скопировано!";
+        CopyAllBtn.Content = LocalizationService.Get("Loc.Common.Copied");
 
         await Task.Delay(1500);
 
         if (!_isShuttingDown && myVersion == _copyFeedbackVersion)
         {
             CopiedFeedbackText.Visibility = Visibility.Collapsed;
-            CopyAllBtn.Content = "📋 Копировать всё";
+            CopyAllBtn.Content = LocalizationService.Get("Loc.Main.CopyAllBtn");
         }
     }
 
@@ -1325,10 +1353,10 @@ public partial class MainWindow : Window
         if (hasTarget)
         {
             string preview = TruncateForMenu(targetText, maxLength: 30);
-            maskSessionItem.Header = $"Скрыть везде (эта сессия): \"{preview}\"";
-            addBlacklistItem.Header = $"Добавить в Чёрный список (всегда скрывать): \"{preview}\"";
-            excludeSessionItem.Header = $"Исключить (эта сессия): \"{preview}\"";
-            addAllowlistItem.Header = $"Добавить в Белый список (никогда не скрывать): \"{preview}\"";
+            maskSessionItem.Header = LocalizationService.Format("Loc.Main.CtxMaskSessionFmt", preview);
+            addBlacklistItem.Header = LocalizationService.Format("Loc.Main.CtxAddBlacklistFmt", preview);
+            excludeSessionItem.Header = LocalizationService.Format("Loc.Main.CtxExcludeSessionFmt", preview);
+            addAllowlistItem.Header = LocalizationService.Format("Loc.Main.CtxAddAllowlistFmt", preview);
 
             PopulateTemplateSubmenu(templateSubmenu, targetText, targetCategory);
         }
@@ -1357,7 +1385,7 @@ public partial class MainWindow : Window
         if (suggestions.Count > 0)
             submenu.Items.Add(new Separator());
 
-        var customItem = new MenuItem { Header = "Свой шаблон…" };
+        var customItem = new MenuItem { Header = LocalizationService.Get("Loc.Main.CtxCustomPattern") };
         customItem.Click += (_, _) => OpenWildcardPatternDialog(targetText, targetText, suggestions);
         submenu.Items.Add(customItem);
     }
@@ -1684,7 +1712,73 @@ public partial class MainWindow : Window
 
     private void UpdateThemeButtonCaption()
     {
-        ThemeToggleBtn.Content = _app.Config.IsDarkTheme ? "☀ Светлая" : "🌙 Тёмная";
+        ThemeToggleBtn.Content = _app.Config.IsDarkTheme
+            ? LocalizationService.Get("Loc.Main.ThemeLight")
+            : LocalizationService.Get("Loc.Main.ThemeDark");
+    }
+
+    private void UpdateLeftModeHint(bool diffOnly)
+    {
+        LeftModeHintText.Text = diffOnly
+            ? LocalizationService.Get("Loc.Main.BeforeModeHintDiffOnly")
+            : LocalizationService.Get("Loc.Main.BeforeModeHintDefault");
+    }
+
+    private void OnAppLanguageChanged()
+    {
+        if (_isShuttingDown)
+            return;
+
+        ApplyLocalizedDynamicUi(refreshDiffView: true);
+    }
+
+    private void ApplyLocalizedDynamicUi(bool refreshDiffView)
+    {
+        bool prevUpdating = _isUpdatingUi;
+        _isUpdatingUi = true;
+        try
+        {
+            VaultColEnabled.Header = LocalizationService.Get("Loc.Main.VaultColEnabled");
+            VaultColCategory.Header = LocalizationService.Get("Loc.Main.VaultColCategory");
+            VaultColOriginal.Header = LocalizationService.Get("Loc.Main.VaultColOriginal");
+            VaultColReplaced.Header = LocalizationService.Get("Loc.Main.VaultColReplaced");
+            VaultColCount.Header = LocalizationService.Get("Loc.Main.VaultColCount");
+
+            int styleIdx = ReplacementStyleCombo.SelectedIndex;
+            StylePlaceholdersItem.Content = LocalizationService.Get("Loc.Main.StylePlaceholders");
+            StyleValidSyntaxItem.Content = LocalizationService.Get("Loc.Main.StyleValidSyntax");
+            if (styleIdx >= 0)
+            {
+                ReplacementStyleCombo.SelectedIndex = -1;
+                ReplacementStyleCombo.SelectedIndex = styleIdx;
+            }
+
+            UpdateThemeButtonCaption();
+            UpdateLeftModeHint(DiffOnlyCheck.IsChecked == true);
+
+            if (CopiedFeedbackText.Visibility != Visibility.Visible)
+                CopyAllBtn.Content = LocalizationService.Get("Loc.Main.CopyAllBtn");
+
+            VaultHeaderText.Text = LocalizationService.Format(
+                "Loc.Main.VaultHeaderFmt",
+                _currentResult.UniqueReplacementsCount,
+                _currentResult.TotalReplacementsCount);
+
+            foreach (VaultRowViewModel row in _vaultRows)
+                row.NotifyLanguageChanged();
+
+            UpdateStatusAndNavigationCounters(_currentResult);
+            _searchPanel.RefreshLocalization();
+        }
+        finally
+        {
+            _isUpdatingUi = prevUpdating;
+        }
+
+        if (refreshDiffView && DiffOnlyCheck.IsChecked == true)
+        {
+            RenderSanitizeResult(_currentResult);
+        }
     }
 
     private void ApplyThemeVisualsToEditors()
@@ -1721,7 +1815,8 @@ public partial class MainWindow : Window
             return;
 
         _debounceTimer.Stop();
-        _currentEncodingName = "Буфер (трей)";
+        _currentSourceKind = SourceEncodingKind.ClipboardTray;
+        _currentEncodingName = "UTF-8";
         _fullOriginalText = result.OriginalText;
         _currentResult = result;
         RenderSanitizeResult(result);
@@ -1741,8 +1836,8 @@ public partial class MainWindow : Window
             {
                 _trayHintShownOnce = true;
                 _app.TrayService?.ShowBalloon(
-                    "LLMSanitizer работает в фоне",
-                    "Окно свёрнуто в трей. Для полного выхода нажмите кнопку «Выход» или выберите «Выход» в меню трея.");
+                    LocalizationService.Get("Loc.Main.MinimizedToTrayTitle"),
+                    LocalizationService.Get("Loc.Main.MinimizedToTrayBody"));
             }
         }
     }

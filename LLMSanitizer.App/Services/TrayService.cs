@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Resources;
+using LLMSanitizer.App.Localization;
 using Drawing = System.Drawing;
 using Drawing2D = System.Drawing.Drawing2D;
 using Forms = System.Windows.Forms;
@@ -26,6 +27,10 @@ public sealed class TrayService : IDisposable
     private readonly Drawing.Icon _trayIcon;
     private readonly Forms.NotifyIcon _notifyIcon;
     private readonly Forms.ContextMenuStrip _menu;
+    private readonly Forms.ToolStripMenuItem _openItem;
+    private readonly Forms.ToolStripMenuItem _sanitizeItem;
+    private readonly Forms.ToolStripMenuItem _restoreItem;
+    private readonly Forms.ToolStripMenuItem _exitItem;
 
     public ImageSource WindowIconSource { get; }
 
@@ -40,40 +45,53 @@ public sealed class TrayService : IDisposable
 
         _menu = new Forms.ContextMenuStrip();
 
-        var openItem = new Forms.ToolStripMenuItem("Открыть LLMSanitizer")
+        _openItem = new Forms.ToolStripMenuItem
         {
             Font = new Drawing.Font(_menu.Font, Drawing.FontStyle.Bold)
         };
-        openItem.Click += (_, _) => OpenRequested?.Invoke();
+        _openItem.Click += (_, _) => OpenRequested?.Invoke();
 
-        var sanitizeItem = new Forms.ToolStripMenuItem("Быстро очистить буфер обмена");
-        sanitizeItem.Click += (_, _) => QuickSanitizeRequested?.Invoke();
+        _sanitizeItem = new Forms.ToolStripMenuItem();
+        _sanitizeItem.Click += (_, _) => QuickSanitizeRequested?.Invoke();
 
-        var restoreItem = new Forms.ToolStripMenuItem("Восстановить ответ ИИ из буфера");
-        restoreItem.Click += (_, _) => QuickRestoreRequested?.Invoke();
+        _restoreItem = new Forms.ToolStripMenuItem();
+        _restoreItem.Click += (_, _) => QuickRestoreRequested?.Invoke();
 
-        var exitItem = new Forms.ToolStripMenuItem("Выход");
-        exitItem.Click += (_, _) => ExitRequested?.Invoke();
+        _exitItem = new Forms.ToolStripMenuItem();
+        _exitItem.Click += (_, _) => ExitRequested?.Invoke();
 
-        _menu.Items.Add(openItem);
-        _menu.Items.Add(sanitizeItem);
-        _menu.Items.Add(restoreItem);
+        _menu.Items.Add(_openItem);
+        _menu.Items.Add(_sanitizeItem);
+        _menu.Items.Add(_restoreItem);
         _menu.Items.Add(new Forms.ToolStripSeparator());
-        _menu.Items.Add(exitItem);
+        _menu.Items.Add(_exitItem);
 
         _notifyIcon = new Forms.NotifyIcon
         {
             Icon = _trayIcon,
-            Text = "LLMSanitizer — Очистка логов и конфигов (Офлайн)",
             ContextMenuStrip = _menu,
             Visible = true
         };
+
+        ApplyLocalization();
+        LocalizationService.LanguageChanged += ApplyLocalization;
 
         _notifyIcon.MouseDoubleClick += (_, e) =>
         {
             if (e.Button == Forms.MouseButtons.Left)
                 OpenRequested?.Invoke();
         };
+    }
+
+    public void ApplyLocalization()
+    {
+        _openItem.Text = LocalizationService.Get("Loc.Tray.Open");
+        _sanitizeItem.Text = LocalizationService.Get("Loc.Tray.QuickSanitize");
+        _restoreItem.Text = LocalizationService.Get("Loc.Tray.QuickRestore");
+        _exitItem.Text = LocalizationService.Get("Loc.Common.Exit");
+
+        string tooltip = LocalizationService.Get("Loc.Tray.Tooltip");
+        _notifyIcon.Text = tooltip.Length <= 63 ? tooltip : tooltip[..63];
     }
 
     public void ShowBalloon(string title, string message, bool isWarning = false)
@@ -171,6 +189,7 @@ public sealed class TrayService : IDisposable
 
     public void Dispose()
     {
+        LocalizationService.LanguageChanged -= ApplyLocalization;
         _notifyIcon.Visible = false;
         _notifyIcon.Dispose();
         _menu.Dispose();

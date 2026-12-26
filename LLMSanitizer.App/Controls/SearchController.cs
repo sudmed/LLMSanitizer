@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using System.Windows.Threading;
 using ICSharpCode.AvalonEdit;
+using LLMSanitizer.App.Localization;
 
 namespace LLMSanitizer.App.Controls;
 
@@ -36,9 +37,18 @@ public sealed class SearchController
     private readonly Action<SearchHit> _scrollToHit;
     private readonly DispatcherTimer _debouncedRefreshTimer;
 
+    private enum RegexErrorKind
+    {
+        None,
+        InvalidPattern,
+        Timeout
+    }
+
     private readonly List<SearchHit> _hits = [];
     private List<SearchMatchSpan> _leftSpans = [];
     private List<SearchMatchSpan> _rightSpans = [];
+    private RegexErrorKind _regexErrorKind;
+    private string? _regexErrorDetail;
 
     public string Query { get; set; } = string.Empty;
     public SearchScope Scope { get; set; } = SearchScope.Left;
@@ -49,7 +59,12 @@ public sealed class SearchController
     public bool IsOpen { get; set; }
     public bool IsFloating { get; set; }
 
-    public string? RegexError { get; private set; }
+    public string? RegexError => _regexErrorKind switch
+    {
+        RegexErrorKind.InvalidPattern => LocalizationService.Format("Loc.Search.RegexInvalidFmt", _regexErrorDetail ?? string.Empty),
+        RegexErrorKind.Timeout => LocalizationService.Get("Loc.Search.RegexTimeout"),
+        _ => null
+    };
     public int CurrentIndex { get; private set; } = -1;
     public int TotalCount => _hits.Count;
 
@@ -98,7 +113,8 @@ public sealed class SearchController
         _leftSpans = [];
         _rightSpans = [];
         CurrentIndex = -1;
-        RegexError = null;
+        _regexErrorKind = RegexErrorKind.None;
+        _regexErrorDetail = null;
 
         _leftHighlighter.Clear();
         _rightHighlighter.Clear();
@@ -115,7 +131,8 @@ public sealed class SearchController
         if (!IsOpen)
             return;
 
-        RegexError = null;
+        _regexErrorKind = RegexErrorKind.None;
+        _regexErrorDetail = null;
 
         if (string.IsNullOrEmpty(Query))
         {
@@ -140,7 +157,8 @@ public sealed class SearchController
                 _leftSpans = [];
                 _rightSpans = [];
                 CurrentIndex = -1;
-                RegexError = $"Некорректное регулярное выражение: {ex.Message}";
+                _regexErrorKind = RegexErrorKind.InvalidPattern;
+                _regexErrorDetail = ex.Message;
 
                 _leftHighlighter.Clear();
                 _rightHighlighter.Clear();
@@ -167,7 +185,10 @@ public sealed class SearchController
             : [];
 
         if (timedOut)
-            RegexError = "Превышено время поиска (таймаут Regex 200 мс)";
+        {
+            _regexErrorKind = RegexErrorKind.Timeout;
+            _regexErrorDetail = null;
+        }
 
         if (Scope == SearchScope.Both && _hits.Count > 1)
         {

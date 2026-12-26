@@ -1,7 +1,7 @@
 <Window x:Class="LLMSanitizer.App.Views.RestoreDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Восстановление ответа ИИ (Десанитизация)"
+        Title="{DynamicResource Loc.Restore.WindowTitle}"
         Icon="pack://application:,,,/Assets/app.ico"
         Width="980" Height="600"
         MinWidth="680" MinHeight="420"
@@ -34,7 +34,7 @@
                            FontFamily="Consolas"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextSecondaryBrush}" />
-                <TextBlock Text="Вставьте ответ от LLM слева — все плейсхолдеры и RFC-фейки текущей сессии будут заменены обратно на оригиналы."
+                <TextBlock Text="{DynamicResource Loc.Restore.InfoBanner}"
                            TextWrapping="Wrap" />
             </DockPanel>
         </Border>
@@ -59,17 +59,17 @@
                             Padding="8,4">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Content="Вставить"
+                                <Button Content="{DynamicResource Loc.Common.Paste}"
                                         Padding="8,2"
                                         Click="PasteAiBtn_Click"
-                                        ToolTip="Вставить ответ ИИ из буфера обмена" />
-                                <Button Content="Очистить"
+                                        ToolTip="{DynamicResource Loc.Restore.PasteTooltip}" />
+                                <Button Content="{DynamicResource Loc.Common.Clear}"
                                         Padding="8,2"
                                         Margin="0"
                                         Click="ClearAiBtn_Click"
-                                        ToolTip="Очистить оба поля окна восстановления" />
+                                        ToolTip="{DynamicResource Loc.Restore.ClearTooltip}" />
                             </StackPanel>
-                            <TextBlock Text="ОТВЕТ ИИ (С ПЛЕЙСХОЛДЕРАМИ / ФЕЙКАМИ)"
+                            <TextBlock Text="{DynamicResource Loc.Restore.LeftHeader}"
                                        FontWeight="Bold"
                                        VerticalAlignment="Center" />
                         </DockPanel>
@@ -107,20 +107,20 @@
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <TextBlock x:Name="CopiedLabel"
-                                           Text="✓ Скопировано!"
+                                           Text="{DynamicResource Loc.Common.Copied}"
                                            Foreground="{DynamicResource SuccessBrush}"
                                            FontWeight="Bold"
                                            VerticalAlignment="Center"
                                            Margin="0,0,8,0"
                                            Visibility="Collapsed" />
-                                <Button Content="📋 Копировать"
+                                <Button Content="{DynamicResource Loc.Restore.CopyBtn}"
                                         Style="{StaticResource AccentButtonStyle}"
                                         Padding="10,2"
                                         Margin="0"
                                         Click="CopyRestoredBtn_Click"
-                                        ToolTip="Скопировать восстановленный текст с реальными данными в буфер обмена" />
+                                        ToolTip="{DynamicResource Loc.Restore.CopyTooltip}" />
                             </StackPanel>
-                            <TextBlock Text="ВОССТАНОВЛЕННЫЙ ТЕКСТ"
+                            <TextBlock Text="{DynamicResource Loc.Restore.RightHeader}"
                                        FontWeight="Bold"
                                        VerticalAlignment="Center" />
                         </DockPanel>
@@ -142,7 +142,7 @@
         <!-- Нижняя панель -->
         <DockPanel Grid.Row="2" Margin="0,8,0,0">
             <Button DockPanel.Dock="Right"
-                    Content="Закрыть"
+                    Content="{DynamicResource Loc.Common.Close}"
                     Width="100"
                     Margin="0"
                     Click="CloseBtn_Click" />

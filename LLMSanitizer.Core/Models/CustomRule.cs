@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LLMSanitizer.Core.Localization;
 
 namespace LLMSanitizer.Core.Models;
 
@@ -56,11 +57,13 @@ public sealed class CustomRule
         }
     }
 
-    public static bool TryValidatePattern(string? pattern, out string? errorMessage)
+    public static bool TryValidatePattern(string? pattern, out string? errorMessage, string? language = null)
     {
         if (string.IsNullOrWhiteSpace(pattern))
         {
-            errorMessage = "Регулярное выражение не может быть пустым.";
+            errorMessage = CoreLocalization.IsEnglish(language)
+                ? "Regular expression cannot be empty."
+                : "Регулярное выражение не может быть пустым.";
             return false;
         }
 

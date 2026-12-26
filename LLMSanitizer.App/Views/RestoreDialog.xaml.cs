@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using LLMSanitizer.App.Localization;
 using LLMSanitizer.App.Services;
 using LLMSanitizer.Core.Engine;
 
@@ -26,10 +27,10 @@ public partial class RestoreDialog : Window
         AiInputBox.FontSize = dipSize;
         RestoredOutputBox.FontSize = dipSize;
 
-        VaultCountText.Text = $"Уникальных секретов в RAM: {_vault.Count}";
+        VaultCountText.Text = LocalizationService.Format("Loc.Restore.VaultCountFmt", _vault.Count);
         RestoreStatusText.Text = _vault.Count == 0
-            ? "Внимание: карта замен текущей сессии пуста. Сначала выполните очистку исходного текста."
-            : "Замены выполняются в порядке убывания длины ключа (защита от коллизий <IP_1> и <IP_10>).";
+            ? LocalizationService.Get("Loc.Restore.StatusEmptyVault")
+            : LocalizationService.Get("Loc.Restore.StatusReady");
 
         Loaded += (_, _) => AiInputBox.Focus();
         Closed += (_, _) => _isClosed = true;
@@ -63,8 +64,8 @@ public partial class RestoreDialog : Window
 
         bool hasChanges = !string.Equals(input, restored, StringComparison.Ordinal);
         RestoreStatusText.Text = hasChanges
-            ? "Оригинальные значения успешно подставлены."
-            : "Плейсхолдеры или RFC-фейки текущей сессии во введённом тексте не обнаружены.";
+            ? LocalizationService.Get("Loc.Restore.StatusRestored")
+            : LocalizationService.Get("Loc.Restore.StatusNotFound");
     }
 
     private async void CopyRestoredBtn_Click(object sender, RoutedEventArgs e)

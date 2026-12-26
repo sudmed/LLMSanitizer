@@ -17,22 +17,22 @@
                         VerticalAlignment="Center"
                         Margin="8,0,0,0">
                 <Button x:Name="DetachToggleBtn"
-                        Content="↗ Открепить"
+                        Content="{DynamicResource Loc.Search.Detach}"
                         Padding="7,2"
                         Margin="0,0,4,0"
                         Click="DetachToggleBtn_Click"
-                        ToolTip="Открепить панель поиска в плавающее окно поверх главного окна" />
+                        ToolTip="{DynamicResource Loc.Search.DetachTooltip}" />
                 <Button x:Name="CloseBtn"
                         Content="✕"
                         Padding="8,2"
                         Margin="0"
                         Click="CloseBtn_Click"
-                        ToolTip="Закрыть поиск и убрать подсветку совпадений (Esc)" />
+                        ToolTip="{DynamicResource Loc.Search.CloseTooltip}" />
             </StackPanel>
 
             <!-- Основная область: запрос, навигация, счётчик, область, опции -->
             <WrapPanel VerticalAlignment="Center" Orientation="Horizontal">
-                <TextBlock Text="Поиск:"
+                <TextBlock Text="{DynamicResource Loc.Search.Label}"
                            FontWeight="SemiBold"
                            VerticalAlignment="Center"
                            Margin="0,2,6,2" />
@@ -43,23 +43,23 @@
                          VerticalContentAlignment="Center"
                          Margin="0,2,4,2"
                          TextChanged="QueryBox_TextChanged"
-                         ToolTip="Введите текст или регулярное выражение (Enter — далее, Shift+Enter — ранее, Esc — закрыть)" />
+                         ToolTip="{DynamicResource Loc.Search.QueryTooltip}" />
 
                 <Button x:Name="PrevBtn"
                         Content="↑"
                         Padding="8,2"
                         Margin="0,2,3,2"
                         Click="PrevBtn_Click"
-                        ToolTip="Найти ранее (Shift+Enter)" />
+                        ToolTip="{DynamicResource Loc.Search.PrevTooltip}" />
                 <Button x:Name="NextBtn"
                         Content="↓"
                         Padding="8,2"
                         Margin="0,2,8,2"
                         Click="NextBtn_Click"
-                        ToolTip="Найти далее (Enter)" />
+                        ToolTip="{DynamicResource Loc.Search.NextTooltip}" />
 
                 <TextBlock x:Name="CounterText"
-                           Text="0 совпадений"
+                           Text="{DynamicResource Loc.Search.ZeroMatches}"
                            MinWidth="92"
                            VerticalAlignment="Center"
                            FontFamily="Consolas"
@@ -70,52 +70,52 @@
                 <!-- Область поиска: ДО / ПОСЛЕ / Обе панели -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,10,2">
                     <RadioButton x:Name="ScopeLeftRadio"
-                                 Content="ДО"
+                                 Content="{DynamicResource Loc.Search.ScopeBefore}"
                                  GroupName="SearchPanelScopeGroup"
                                  Margin="0,0,8,0"
                                  Checked="ScopeRadio_Checked"
-                                 ToolTip="Искать только в левой панели (исходный текст ДО)" />
+                                 ToolTip="{DynamicResource Loc.Search.ScopeBeforeTooltip}" />
                     <RadioButton x:Name="ScopeRightRadio"
-                                 Content="ПОСЛЕ"
+                                 Content="{DynamicResource Loc.Search.ScopeAfter}"
                                  GroupName="SearchPanelScopeGroup"
                                  Margin="0,0,8,0"
                                  Checked="ScopeRadio_Checked"
-                                 ToolTip="Искать только в правой панели (очищенный текст ПОСЛЕ)" />
+                                 ToolTip="{DynamicResource Loc.Search.ScopeAfterTooltip}" />
                     <RadioButton x:Name="ScopeBothRadio"
-                                 Content="Обе панели"
+                                 Content="{DynamicResource Loc.Search.ScopeBoth}"
                                  GroupName="SearchPanelScopeGroup"
                                  Margin="0"
                                  Checked="ScopeRadio_Checked"
-                                 ToolTip="Искать одновременно в обеих панелях" />
+                                 ToolTip="{DynamicResource Loc.Search.ScopeBothTooltip}" />
                 </StackPanel>
 
                 <!-- Опции Notepad++ -->
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,2">
                     <CheckBox x:Name="MatchCaseCheck"
-                              Content="Регистр"
+                              Content="{DynamicResource Loc.Search.MatchCase}"
                               Margin="0,0,10,0"
                               Checked="OptionCheck_Changed"
                               Unchecked="OptionCheck_Changed"
-                              ToolTip="Учитывать регистр прописных и строчных букв" />
+                              ToolTip="{DynamicResource Loc.Search.MatchCaseTooltip}" />
                     <CheckBox x:Name="WholeWordCheck"
-                              Content="Целые слова"
+                              Content="{DynamicResource Loc.Search.WholeWord}"
                               Margin="0,0,10,0"
                               Checked="OptionCheck_Changed"
                               Unchecked="OptionCheck_Changed"
-                              ToolTip="Искать только целые слова" />
+                              ToolTip="{DynamicResource Loc.Search.WholeWordTooltip}" />
                     <CheckBox x:Name="UseRegexCheck"
-                              Content="Regex"
+                              Content="{DynamicResource Loc.Search.UseRegex}"
                               Margin="0,0,10,0"
                               Checked="OptionCheck_Changed"
                               Unchecked="OptionCheck_Changed"
-                              ToolTip="Регулярные выражения (.NET Regex, защита от зависаний — таймаут 200 мс)" />
+                              ToolTip="{DynamicResource Loc.Search.UseRegexTooltip}" />
                     <CheckBox x:Name="WrapAroundCheck"
-                              Content="Зациклить"
+                              Content="{DynamicResource Loc.Search.WrapAround}"
                               IsChecked="True"
                               Margin="0"
                               Checked="OptionCheck_Changed"
                               Unchecked="OptionCheck_Changed"
-                              ToolTip="Переходить к началу/концу документа при достижении границы" />
+                              ToolTip="{DynamicResource Loc.Search.WrapAroundTooltip}" />
                 </StackPanel>
             </WrapPanel>
         </DockPanel>

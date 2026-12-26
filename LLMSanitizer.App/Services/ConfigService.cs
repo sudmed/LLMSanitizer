@@ -153,6 +153,16 @@ public sealed class ConfigService
 
     private static void NormalizeLoadedConfig(AppConfig cfg)
     {
+        if (!string.IsNullOrWhiteSpace(cfg.Language))
+        {
+            string normalizedLang = cfg.Language.Trim().ToLowerInvariant();
+            cfg.Language = normalizedLang is "ru" or "en" ? normalizedLang : null;
+        }
+        else
+        {
+            cfg.Language = null;
+        }
+
         cfg.EditorFontSize = Math.Clamp(cfg.EditorFontSize, 8.0, 26.0);
         cfg.WindowWidth = Math.Max(780.0, cfg.WindowWidth);
         cfg.WindowHeight = Math.Max(520.0, cfg.WindowHeight);

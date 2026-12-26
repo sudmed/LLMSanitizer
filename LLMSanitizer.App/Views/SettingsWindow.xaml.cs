@@ -3,8 +3,10 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using LLMSanitizer.App.Localization;
 using LLMSanitizer.App.Services;
 using LLMSanitizer.Core.Engine;
+using LLMSanitizer.Core.Localization;
 using LLMSanitizer.Core.Models;
 
 namespace LLMSanitizer.App.Views;
@@ -14,6 +16,8 @@ namespace LLMSanitizer.App.Views;
 /// </summary>
 public partial class SettingsWindow : Window
 {
+    private sealed record LanguageChoice(string Code, string DisplayName);
+
     private readonly App _app;
     private readonly ObservableCollection<string> _allowlist = [];
     private readonly ObservableCollection<string> _blacklist = [];
@@ -26,17 +30,34 @@ public partial class SettingsWindow : Window
         InitializeComponent();
 
         PopulateStaticChoices();
+        ApplyLocalizedHeadersAndDefaults();
         LoadValuesFromConfig(_app.Config);
     }
 
     private void PopulateStaticChoices()
     {
+        LanguageCombo.ItemsSource = new[]
+        {
+            new LanguageChoice(CoreLocalization.Russian, "Русский"),
+            new LanguageChoice(CoreLocalization.English, "English")
+        };
+
         FontSizeCombo.ItemsSource = new[] { "8", "9", "10", "11", "12", "13", "14", "16", "18", "20" };
 
         AllowlistBox.ItemsSource = _allowlist;
         BlacklistBox.ItemsSource = _blacklist;
         CustomDomainsList.ItemsSource = _customDomains;
         CustomRulesGrid.ItemsSource = _customRules;
+    }
+
+    private void ApplyLocalizedHeadersAndDefaults()
+    {
+        RuleColEnabled.Header = LocalizationService.Get("Loc.Settings.ColEnabled");
+        RuleColName.Header = LocalizationService.Get("Loc.Settings.ColName");
+        RuleColPattern.Header = LocalizationService.Get("Loc.Settings.ColPattern");
+        RuleColPrefix.Header = LocalizationService.Get("Loc.Settings.ColPrefix");
+        RuleNameBox.Text = LocalizationService.Get("Loc.Settings.DefaultRuleName");
+        RegexValidationText.Text = LocalizationService.Get("Loc.Settings.RegexEnterPrompt");
     }
 
     private void LoadValuesFromConfig(AppConfig cfg)
@@ -46,10 +67,12 @@ public partial class SettingsWindow : Window
         MinimizeOnCopyCheck.IsChecked = cfg.MinimizeToTrayOnCopy;
         StartMinimizedCheck.IsChecked = cfg.StartMinimizedToTray;
 
+        LanguageCombo.SelectedValue = CoreLocalization.Normalize(cfg.Language ?? LocalizationService.CurrentLanguage);
+
         string fontStr = ((int)Math.Round(cfg.EditorFontSize)).ToString(CultureInfo.InvariantCulture);
         FontSizeCombo.SelectedItem = FontSizeCombo.Items.Contains(fontStr) ? fontStr : "10";
 
-        ConfigPathInfoText.Text = $"Файл настроек: {_app.ConfigService.ActiveConfigPath}";
+        ConfigPathInfoText.Text = LocalizationService.Format("Loc.Settings.ConfigPathFmt", _app.ConfigService.ActiveConfigPath);
 
         // Вкладка 2: Белый список
         _allowlist.Clear();
@@ -183,7 +206,7 @@ public partial class SettingsWindow : Window
         string pattern = RulePatternBox.Text;
         if (string.IsNullOrWhiteSpace(pattern))
         {
-            RegexValidationText.Text = "Введите регулярное выражение для проверки.";
+            RegexValidationText.Text = LocalizationService.Get("Loc.Settings.RegexEnterPrompt");
             RegexValidationText.Foreground = TryFindResource("TextSecondaryBrush") as Brush ?? Brushes.Gray;
             AddRuleBtn.IsEnabled = false;
             UpdateRuleBtn.IsEnabled = false;
@@ -192,14 +215,14 @@ public partial class SettingsWindow : Window
 
         if (CustomRule.TryValidatePattern(pattern, out string? error))
         {
-            RegexValidationText.Text = "✓ Регулярное выражение синтаксически корректно.";
+            RegexValidationText.Text = LocalizationService.Get("Loc.Settings.RegexValid");
             RegexValidationText.Foreground = TryFindResource("SuccessBrush") as Brush ?? Brushes.Green;
             AddRuleBtn.IsEnabled = true;
             UpdateRuleBtn.IsEnabled = CustomRulesGrid.SelectedItem is CustomRule;
         }
         else
         {
-            RegexValidationText.Text = $"✗ Ошибка Regex: {error}";
+            RegexValidationText.Text = LocalizationService.Format("Loc.Settings.RegexInvalidFmt", error ?? string.Empty);
             RegexValidationText.Foreground = TryFindResource("DangerTextBrush") as Brush ?? Brushes.Red;
             AddRuleBtn.IsEnabled = false;
             UpdateRuleBtn.IsEnabled = false;
@@ -212,7 +235,9 @@ public partial class SettingsWindow : Window
         if (!CustomRule.TryValidatePattern(pattern, out _))
             return;
 
-        string name = string.IsNullOrWhiteSpace(RuleNameBox.Text) ? "Своё правило" : RuleNameBox.Text.Trim();
+        string name = string.IsNullOrWhiteSpace(RuleNameBox.Text)
+            ? LocalizationService.Get("Loc.Settings.DefaultRuleName")
+            : RuleNameBox.Text.Trim();
         string prefix = SecretMatch.NormalizePrefix(RulePrefixBox.Text);
 
         var created = new CustomRule
@@ -236,7 +261,9 @@ public partial class SettingsWindow : Window
         if (!CustomRule.TryValidatePattern(pattern, out _))
             return;
 
-        selected.Name = string.IsNullOrWhiteSpace(RuleNameBox.Text) ? "Своё правило" : RuleNameBox.Text.Trim();
+        selected.Name = string.IsNullOrWhiteSpace(RuleNameBox.Text)
+            ? LocalizationService.Get("Loc.Settings.DefaultRuleName")
+            : RuleNameBox.Text.Trim();
         selected.Pattern = pattern;
         selected.PlaceholderPrefix = SecretMatch.NormalizePrefix(RulePrefixBox.Text);
         CustomRulesGrid.Items.Refresh();
@@ -272,8 +299,8 @@ public partial class SettingsWindow : Window
         {
             MessageBox.Show(
                 this,
-                "Порог энтропии для Hex-строк должен быть числом от 1.5 до 4.0 (по умолчанию 3.3).",
-                "Проверка настроек",
+                LocalizationService.Get("Loc.Settings.HexThresholdError"),
+                LocalizationService.Get("Loc.Settings.ValidationTitle"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
             return;
@@ -283,14 +310,19 @@ public partial class SettingsWindow : Window
         {
             MessageBox.Show(
                 this,
-                "Порог энтропии для Base64 / Mixed должен быть числом от 2.5 до 6.0 (по умолчанию 4.2).",
-                "Проверка настроек",
+                LocalizationService.Get("Loc.Settings.Base64ThresholdError"),
+                LocalizationService.Get("Loc.Settings.ValidationTitle"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
             return;
         }
 
         AppConfig cfg = _app.Config;
+
+        string selectedLang = CoreLocalization.Normalize(LanguageCombo.SelectedValue as string);
+        bool languageChanged = !string.Equals(cfg.Language, selectedLang, StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(LocalizationService.CurrentLanguage, selectedLang, StringComparison.OrdinalIgnoreCase);
+        cfg.Language = selectedLang;
 
         bool wantAutoStart = AutoStartCheck.IsChecked == true;
         ConfigService.SetWindowsAutoStart(wantAutoStart);
@@ -324,6 +356,9 @@ public partial class SettingsWindow : Window
         cfg.SensitiveKeys = parsedKeys.Count > 0 ? parsedKeys : [.. SanitizeOptions.DefaultSensitiveKeys];
 
         _app.SaveConfig();
+
+        if (languageChanged)
+            LocalizationService.ApplyLanguage(selectedLang);
 
         DialogResult = true;
         Close();
