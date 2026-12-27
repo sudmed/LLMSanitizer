@@ -1,6 +1,6 @@
 [English](README.md) | [Русский](README.ru.md)
 
-# LLMSanitizer
+# LLM-Sanitizer
 
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D4)](https://github.com/sudmed/LLMSanitizer)
 [![.NET](https://img.shields.io/badge/.NET-8.0%20LTS-512BD4)](https://dotnet.microsoft.com/download/dotnet/8.0)
