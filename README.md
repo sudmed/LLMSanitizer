@@ -10,7 +10,7 @@
 
 **LLMSanitizer** is a portable, 100% offline Windows 10/11 desktop utility that helps you quickly strip IP addresses, domains, passwords, tokens, and other sensitive data from logs, configs, and notes before sending them to an LLM (ChatGPT, Claude, Gemini, etc.).
 
-![LLMSanitizer Interface](docs/screenshot.png)
+<p align="center"><a href="docs/screenshot-en.png"><img src="docs/screenshot-en.png" alt="LLMSanitizer Interface" width="960"></a></p>
 
 ---
 
@@ -45,6 +45,19 @@
 - **Placeholders:** `<IP_LOCAL_1>`, `<DOMAIN_1>`, `<PASSWORD_1>`, `<TOKEN_1>`.
 - **Valid Syntax:** Uses RFC-reserved test addresses (`10.255.0.1`, `192.0.2.1`, `2001:db8::1`, `host1.example.invalid`, `REDACTED_PASS_1`) so JSON, YAML, XML, and network configs stay syntactically valid.
 - **Restore AI Response:** When the LLM sends back a fixed config containing placeholders or fake addresses, click **Restore AI Response**, paste the reply, and your real IPs, domains, and links are put right back in place.
+
+---
+
+## Screenshots
+
+### Text Search (`Ctrl+F`) with Regex Highlighting
+<a href="docs/screenshot-search-en.png"><img src="docs/screenshot-search-en.png" alt="LLMSanitizer Text Search" width="680"></a>
+
+### Wildcard Rule Pattern Dialog (`*`)
+<a href="docs/screenshot-wildcard-en.png"><img src="docs/screenshot-wildcard-en.png" alt="LLMSanitizer Wildcard Pattern Dialog" width="480"></a>
+
+### Settings & Interface Language
+<a href="docs/screenshot-settings-en.png"><img src="docs/screenshot-settings-en.png" alt="LLMSanitizer Settings" width="560"></a>
 
 ---
 
