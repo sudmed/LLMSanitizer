@@ -10,7 +10,7 @@
 
 **LLMSanitizer** — портативная офлайн-утилита для Windows 10/11, которая помогает быстро вычистить IP-адреса, домены, пароли, токены и другие рабочие секреты из логов, конфигов и заметок перед отправкой в нейросеть (ChatGPT, Claude, Gemini и др.).
 
-![Интерфейс LLMSanitizer](docs/screenshot.png)
+<p align="center"><a href="docs/screenshot-ru.png"><img src="docs/screenshot-ru.png" alt="Интерфейс LLMSanitizer" width="960"></a></p>
 
 ---
 
@@ -45,6 +45,19 @@
 - **Плейсхолдеры:** `<IP_LOCAL_1>`, `<DOMAIN_1>`, `<PASSWORD_1>`, `<TOKEN_1>`.
 - **Валидный синтаксис:** подставляет тестовые адреса из стандартов RFC (`10.255.0.1`, `192.0.2.1`, `2001:db8::1`, `host1.example.invalid`, `REDACTED_PASS_1`), чтобы не ломать синтаксис JSON, YAML, XML и сетевых конфигов.
 - **Восстановление ответа ИИ:** когда нейросеть пришлёт вам исправленный конфиг с подменёнными адресами, нажмите **«Восстановить ответ ИИ»**, вставьте ответ — и программа вернёт ваши настоящие IP, домены и ссылки на место.
+
+---
+
+## Скриншоты
+
+### Поиск по тексту (`Ctrl+F`) с поддержкой Regex
+<a href="docs/screenshot-search-ru.png"><img src="docs/screenshot-search-ru.png" alt="Поиск по тексту в LLMSanitizer" width="680"></a>
+
+### Диалог настройки шаблона правила (`*`)
+<a href="docs/screenshot-wildcard-ru.png"><img src="docs/screenshot-wildcard-ru.png" alt="Диалог шаблонов с маской * в LLMSanitizer" width="480"></a>
+
+### Настройки и выбор языка интерфейса
+<a href="docs/screenshot-settings-ru.png"><img src="docs/screenshot-settings-ru.png" alt="Настройки LLMSanitizer" width="560"></a>
 
 ---
 
